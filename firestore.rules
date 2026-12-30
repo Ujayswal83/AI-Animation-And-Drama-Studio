@@ -1,0 +1,130 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidProject(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.mode is string && data.mode in ['PROMPT', 'AUDIO', 'SERIES'] &&
+        data.visualMode is string && data.visualMode in ['MODE_2D', 'MODE_3D'] &&
+        data.aspectRatio is string && data.aspectRatio in ['9:16', '16:9', '1:1'] &&
+        data.totalDurationSec is int && data.totalDurationSec >= 0 && data.totalDurationSec <= 600 &&
+        (!('style' in data) || (data.style is string && data.style.size() <= 120)) &&
+        (!('language' in data) || (data.language is string && data.language.size() <= 60)) &&
+        (!('prompt' in data) || (data.prompt is string && data.prompt.size() <= 4000)) &&
+        (!('bgMusicPreset' in data) || (data.bgMusicPreset is string && data.bgMusicPreset.size() <= 40)) &&
+        (!('bgMusicVolume' in data) || (data.bgMusicVolume is number && data.bgMusicVolume >= 0 && data.bgMusicVolume <= 1)) &&
+        (!('voiceVolume' in data) || (data.voiceVolume is number && data.voiceVolume >= 0 && data.voiceVolume <= 1)) &&
+        (!('subtitleSizeSp' in data) || (data.subtitleSizeSp is number && data.subtitleSizeSp >= 8 && data.subtitleSizeSp <= 48)) &&
+        (!('seriesId' in data) || (data.seriesId is string && data.seriesId.size() <= 128)) &&
+        (!('episodeNumber' in data) || (data.episodeNumber is int && data.episodeNumber >= 1 && data.episodeNumber <= 100)) &&
+        (!('summary' in data) || (data.summary is string && data.summary.size() <= 4000)) &&
+        data.scenes is list && data.scenes.size() <= 30 &&
+        (data.scenes.size() == 0 || data.scenes[0] is map) &&
+        (!('timeline' in data) || data.timeline is map) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    function isValidSeries(data, userId) {
+      return data.userId == userId &&
+        data.title is string && data.title.size() >= 1 && data.title.size() <= 200 &&
+        data.genre is string && data.genre.size() <= 120 &&
+        data.premise is string && data.premise.size() <= 4000 &&
+        data.episodeCount is int && data.episodeCount >= 0 && data.episodeCount <= 50 &&
+        (!('visualStyle' in data) || (data.visualStyle is string && data.visualStyle.size() <= 120)) &&
+        data.characters is list && data.characters.size() <= 30 &&
+        (data.characters.size() == 0 || data.characters[0] is map) &&
+        data.episodes is list && data.episodes.size() <= 30 &&
+        (data.episodes.size() == 0 || data.episodes[0] is map) &&
+        data.createdAt is timestamp && data.createdAt <= request.time &&
+        data.updatedAt is timestamp && data.updatedAt <= request.time;
+    }
+
+    match /users/{userId}/projects/{projectId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(projectId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(projectId) &&
+        incoming().keys().hasAll([
+          'userId', 'title', 'mode', 'visualMode', 'aspectRatio',
+          'totalDurationSec', 'scenes', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'title', 'mode', 'visualMode', 'style', 'language',
+          'aspectRatio', 'totalDurationSec', 'prompt', 'bgMusicPreset',
+          'bgMusicVolume', 'voiceVolume', 'subtitleSizeSp', 'seriesId',
+          'episodeNumber', 'summary', 'scenes', 'timeline', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidProject(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(projectId) &&
+        isValidProject(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'mode', 'visualMode', 'style', 'language',
+          'aspectRatio', 'totalDurationSec', 'prompt', 'bgMusicPreset',
+          'bgMusicVolume', 'voiceVolume', 'subtitleSizeSp', 'seriesId',
+          'episodeNumber', 'summary', 'scenes', 'timeline', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(projectId);
+    }
+
+    match /users/{userId}/series/{seriesId} {
+      allow list: if isOwner(userId);
+      allow get: if isOwner(userId) && isValidId(seriesId);
+
+      allow create: if isOwner(userId) &&
+        isValidId(seriesId) &&
+        incoming().keys().hasAll([
+          'userId', 'title', 'genre', 'premise', 'episodeCount',
+          'characters', 'episodes', 'createdAt', 'updatedAt'
+        ]) &&
+        incoming().keys().hasOnly([
+          'userId', 'title', 'genre', 'premise', 'episodeCount',
+          'visualStyle', 'characters', 'episodes', 'createdAt', 'updatedAt'
+        ]) &&
+        isValidSeries(incoming(), userId);
+
+      allow update: if isOwner(userId) &&
+        isValidId(seriesId) &&
+        isValidSeries(incoming(), userId) &&
+        incoming().userId == existing().userId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'genre', 'premise', 'episodeCount',
+          'visualStyle', 'characters', 'episodes', 'updatedAt'
+        ]);
+
+      allow delete: if isOwner(userId) && isValidId(seriesId);
+    }
+  }
+}

@@ -1,0 +1,178 @@
+{
+  "entities": {
+    "CloudProject": {
+      "title": "CloudProject",
+      "description": "User-owned animation or drama episode project synced to Firestore using native fields and lists.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the path wildcard."
+        },
+        "title": {
+          "type": "string",
+          "description": "Project title."
+        },
+        "mode": {
+          "type": "string",
+          "description": "Creation mode enum name (PROMPT, AUDIO, SERIES)."
+        },
+        "visualMode": {
+          "type": "string",
+          "description": "Visual renderer mode enum name (MODE_2D, MODE_3D)."
+        },
+        "style": {
+          "type": "string",
+          "description": "Visual style label."
+        },
+        "language": {
+          "type": "string",
+          "description": "Primary script language."
+        },
+        "aspectRatio": {
+          "type": "string",
+          "description": "Aspect ratio ID (9:16, 16:9, 1:1)."
+        },
+        "totalDurationSec": {
+          "type": "integer",
+          "description": "Total project duration in seconds."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Original story prompt or outline."
+        },
+        "bgMusicPreset": {
+          "type": "string",
+          "description": "Background music preset ID."
+        },
+        "bgMusicVolume": {
+          "type": "number",
+          "description": "Background music master volume 0.0..1.0."
+        },
+        "voiceVolume": {
+          "type": "number",
+          "description": "Voice master volume 0.0..1.0."
+        },
+        "subtitleSizeSp": {
+          "type": "number",
+          "description": "Subtitle font size in sp."
+        },
+        "seriesId": {
+          "type": "string",
+          "description": "Optional linked drama series ID."
+        },
+        "episodeNumber": {
+          "type": "integer",
+          "description": "Optional episode number inside linked series."
+        },
+        "summary": {
+          "type": "string",
+          "description": "Continuity summary."
+        },
+        "scenes": {
+          "type": "array",
+          "description": "Ordered list of scene maps (up to 30)."
+        },
+        "timeline": {
+          "type": "object",
+          "description": "Optional native multitrack timeline map."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "mode",
+        "visualMode",
+        "aspectRatio",
+        "totalDurationSec",
+        "scenes",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CloudSeries": {
+      "title": "CloudSeries",
+      "description": "User-owned Bengali drama series with Character Bible and episode plan synced to Firestore.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Owner Firebase Auth UID matching the path wildcard."
+        },
+        "title": {
+          "type": "string",
+          "description": "Series title."
+        },
+        "genre": {
+          "type": "string",
+          "description": "Drama genre."
+        },
+        "premise": {
+          "type": "string",
+          "description": "Series story premise."
+        },
+        "episodeCount": {
+          "type": "integer",
+          "description": "Total episode count."
+        },
+        "visualStyle": {
+          "type": "string",
+          "description": "Visual style label."
+        },
+        "characters": {
+          "type": "array",
+          "description": "Native list of Character Bible maps (up to 30)."
+        },
+        "episodes": {
+          "type": "array",
+          "description": "Native list of EpisodePlan maps (up to 30)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp written via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "genre",
+        "premise",
+        "episodeCount",
+        "characters",
+        "episodes",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}/projects/{projectId}": {
+      "schema": {
+        "$ref": "#/entities/CloudProject"
+      },
+      "description": "Per-user synced animation and episode projects."
+    },
+    "/users/{userId}/series/{seriesId}": {
+      "schema": {
+        "$ref": "#/entities/CloudSeries"
+      },
+      "description": "Per-user synced drama series, Character Bible, and episode plans."
+    }
+  }
+}

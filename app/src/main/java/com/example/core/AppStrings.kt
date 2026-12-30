@@ -1,0 +1,247 @@
+package com.example.core
+
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import com.example.data.model.AspectRatioOption
+import com.example.data.model.BackgroundTheme
+import com.example.data.model.BgMusicPreset
+import com.example.data.model.CameraAngle
+import com.example.data.model.CameraMove
+import com.example.data.model.CharacterAction
+import com.example.data.model.CinemaFilter
+import com.example.data.model.CreationMode
+import com.example.data.model.EmotionType
+import com.example.data.model.ExportQuality
+import com.example.data.model.PropType
+import com.example.data.model.SfxPreset
+import com.example.data.model.StarterTemplate
+import com.example.data.model.SubtitleStyle
+import com.example.data.model.TransitionType
+import com.example.data.model.VisualMode
+import com.example.data.model.VoicePreset
+import com.example.data.model.WeatherEffect
+
+enum class AppLanguage(val code: String, val chipLabel: String) {
+    BN("bn", "বাংলা"),
+    EN("en", "EN");
+
+    fun toggled(): AppLanguage = if (this == BN) EN else BN
+
+    companion object {
+        fun fromCode(code: String?): AppLanguage =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: BN
+    }
+}
+
+val LocalAppLanguage = compositionLocalOf { AppLanguage.BN }
+
+@Composable
+fun tr(bn: String, en: String): String =
+    if (LocalAppLanguage.current == AppLanguage.EN) en else bn
+
+fun AppLanguage.text(bn: String, en: String): String =
+    if (this == AppLanguage.EN) en else bn
+
+fun CreationMode.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    CreationMode.PROMPT -> "Prompt"
+    CreationMode.AUDIO -> "Audio"
+    CreationMode.SERIES -> "Series"
+}
+
+fun com.example.data.model.BackgroundCategory.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.CastCategory.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun BackgroundTheme.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    BackgroundTheme.KUREGHOR -> "Thatched Hut"
+    BackgroundTheme.GREEN_FIELD -> "Green Field"
+    BackgroundTheme.VILLAGE_HOMESTEAD -> "Village Home"
+    BackgroundTheme.PADDY_FIELD -> "Paddy Field"
+    BackgroundTheme.VILLAGE_ROAD -> "Village Road"
+    BackgroundTheme.RIVER_GHAT -> "River Ghat"
+    BackgroundTheme.BANGLADESH_SCHOOL -> "School Yard"
+    BackgroundTheme.COLLEGE_CAMPUS -> "College Campus"
+    BackgroundTheme.DHAKA_STREET -> "City Street"
+    BackgroundTheme.URBAN_APARTMENT -> "City Home"
+    BackgroundTheme.TEA_STALL -> "Tea Stall"
+    BackgroundTheme.BAZAR_LANE -> "Bazar Lane"
+    BackgroundTheme.NIGHT_CITY -> "Night City"
+    BackgroundTheme.SUNRISE_VILLAGE -> "Sunrise Village"
+    BackgroundTheme.FOREST_MIST -> "Forest Mist"
+    BackgroundTheme.CLASSROOM -> "Classroom"
+    BackgroundTheme.NEON_STUDIO -> "Neon Studio"
+    BackgroundTheme.DESERT_DUSK -> "Desert Dusk"
+    BackgroundTheme.OCEAN_CALM -> "Calm Ocean"
+    BackgroundTheme.COZY_ROOM -> "Cozy Room"
+}
+
+fun CameraAngle.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    CameraAngle.WIDE_ESTABLISHING -> "Wide"
+    CameraAngle.MEDIUM_SHOT -> "Medium"
+    CameraAngle.CLOSE_UP -> "Close-Up"
+    CameraAngle.OVER_SHOULDER -> "Over Shoulder"
+    CameraAngle.TWO_SHOT -> "Two-Shot"
+    CameraAngle.LOW_ANGLE -> "Low Angle"
+    CameraAngle.HIGH_ANGLE -> "High Angle"
+    CameraAngle.DUTCH_ANGLE -> "Dutch Tilt"
+}
+
+fun CameraMove.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    CameraMove.STATIC -> "Static"
+    CameraMove.ZOOM_IN -> "Zoom In"
+    CameraMove.ZOOM_OUT -> "Zoom Out"
+    CameraMove.PAN_LEFT -> "Pan Left"
+    CameraMove.PAN_RIGHT -> "Pan Right"
+    CameraMove.TILT_UP -> "Tilt Up"
+}
+
+fun TransitionType.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    TransitionType.FADE -> "Fade"
+    TransitionType.SLIDE_LEFT -> "Slide"
+    TransitionType.ZOOM -> "Zoom"
+    TransitionType.WIPE -> "Wipe"
+}
+
+fun CharacterAction.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    CharacterAction.IDLE -> "Idle"
+    CharacterAction.WALK -> "Walk"
+    CharacterAction.WAVE -> "Wave"
+    CharacterAction.TALK -> "Talk"
+    CharacterAction.JUMP -> "Jump"
+}
+
+fun EmotionType.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    EmotionType.JOY -> "Joy"
+    EmotionType.CALM -> "Calm"
+    EmotionType.EXCITED -> "Excited"
+    EmotionType.TENSE -> "Tense"
+    EmotionType.SAD -> "Sad"
+    EmotionType.ANGRY -> "Angry"
+    EmotionType.MYSTERY -> "Mystery"
+}
+
+fun AspectRatioOption.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    AspectRatioOption.PORTRAIT -> "9:16 Reels"
+    AspectRatioOption.SQUARE -> "1:1 Square"
+    AspectRatioOption.LANDSCAPE -> "16:9 Wide"
+}
+
+fun VisualMode.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    VisualMode.MODE_2D -> "2D"
+    VisualMode.MODE_3D -> "3D"
+}
+
+fun SubtitleStyle.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    SubtitleStyle.CLASSIC_PILL -> "Classic Pill"
+    SubtitleStyle.CINEMA_GLOW -> "Cinema Glow"
+    SubtitleStyle.KARAOKE_POP -> "Karaoke Pop"
+    SubtitleStyle.DRAMA_CARD -> "Drama Card"
+}
+
+fun BgMusicPreset.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    BgMusicPreset.NONE -> "None"
+    BgMusicPreset.CALM -> "Calm"
+    BgMusicPreset.UPBEAT -> "Upbeat"
+    BgMusicPreset.DRAMATIC -> "Dramatic"
+    BgMusicPreset.MYSTERY -> "Mystery"
+    BgMusicPreset.CUSTOM -> "Custom Audio"
+}
+
+fun WeatherEffect.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    WeatherEffect.NONE -> "Clear"
+    WeatherEffect.RAIN -> "Rain"
+    WeatherEffect.FIREFLIES -> "Fireflies"
+    WeatherEffect.SNOW -> "Snow"
+    WeatherEffect.MIST -> "Mist"
+    WeatherEffect.CONFETTI -> "Confetti"
+}
+
+fun com.example.data.model.SfxCategory.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun SfxPreset.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    SfxPreset.NONE -> "None"
+    SfxPreset.VILLAGE_MORNING_BIRDS -> "Village Birds"
+    SfxPreset.CRICKETS -> "Crickets"
+    SfxPreset.RIVER_WAVES -> "River & Waves"
+    SfxPreset.TIN_ROOF_RAIN -> "Tin-Roof Rain"
+    SfxPreset.FAN_CLOCK -> "Fan & Clock"
+    SfxPreset.KITCHEN_AMBIENCE -> "Kitchen"
+    SfxPreset.TEA_CUP -> "Tea Cup"
+    SfxPreset.DOOR_KNOCK -> "Door Knock"
+    SfxPreset.DHAKA_TRAFFIC -> "Dhaka Traffic"
+    SfxPreset.HAT_BAZAR -> "Hat-Bazar"
+    SfxPreset.RICKSHAW_BELL -> "Rickshaw Bell"
+    SfxPreset.CAR_HORN -> "Car Horn"
+    SfxPreset.TRAIN_WHISTLE -> "Train Whistle"
+    SfxPreset.CAMPUS_AMBIENCE -> "Campus Ambience"
+    SfxPreset.SCHOOL_BELL -> "School Bell"
+    SfxPreset.APPLAUSE -> "Applause"
+    SfxPreset.RAIN_AMBIENCE -> "Rain"
+    SfxPreset.FOOTSTEPS -> "Footsteps"
+    SfxPreset.SUSPENSE_BOOM -> "Suspense Hit"
+    SfxPreset.WIND -> "Wind"
+    SfxPreset.SPARKLE -> "Sparkle"
+}
+
+fun VoicePreset.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    VoicePreset.NATURAL -> "Natural"
+    VoicePreset.WARM_NARRATOR -> "Narrator"
+    VoicePreset.YOUTH -> "Youth"
+    VoicePreset.DRAMATIC_DEEP -> "Dramatic Deep"
+    VoicePreset.CHEERFUL_KID -> "Cheerful Kid"
+    VoicePreset.EXCITED_HOST -> "Excited Host"
+}
+
+fun PropType.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    PropType.NONE -> "None"
+    PropType.UMBRELLA -> "Umbrella"
+    PropType.LANTERN -> "Lantern"
+    PropType.CHAIR -> "Chair"
+    PropType.TEA_CUP -> "Tea Cup"
+    PropType.BOOK -> "Book"
+    PropType.LAMP_POST -> "Lamp Post"
+    PropType.TREE -> "Tree"
+    PropType.MICROPHONE -> "Mic"
+}
+
+fun ExportQuality.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    ExportQuality.FAST_480P -> "480p Fast"
+    ExportQuality.HD_720P -> "720p HD"
+    ExportQuality.FULL_HD_1080P -> "1080p Full HD"
+}
+
+fun CinemaFilter.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
+    CinemaFilter.NORMAL -> "Normal"
+    CinemaFilter.WARM_DRAMA -> "Warm Drama"
+    CinemaFilter.NOIR_BW -> "Noir B&W"
+    CinemaFilter.GOLDEN_HOUR -> "Golden Hour"
+    CinemaFilter.CYBER_NEON -> "Cyber Neon"
+    CinemaFilter.VINTAGE_SEPIA -> "Vintage Sepia"
+}
+
+fun StarterTemplate.localizedTitle(lang: AppLanguage): String = if (lang == AppLanguage.BN) title else when (id) {
+    "mystery_train" -> "Mystery Night Train"
+    "village_morning" -> "Sunrise Village Friends"
+    "cafe_drama" -> "City Cafe Reunion"
+    "robot_future" -> "Future Robot Buddy"
+    else -> title
+}
+
+fun StarterTemplate.localizedSubtitle(lang: AppLanguage): String = if (lang == AppLanguage.BN) subtitle else when (id) {
+    "mystery_train" -> "Rain, neon lights & suspense"
+    "village_morning" -> "Golden morning & fireflies"
+    "cafe_drama" -> "Emotional dramatic dialogue"
+    "robot_future" -> "3D sci-fi adventure"
+    else -> subtitle
+}
+
+fun StarterTemplate.localizedBadge(lang: AppLanguage): String = if (lang == AppLanguage.BN) badge else when (id) {
+    "mystery_train" -> "Mystery"
+    "village_morning" -> "Joy"
+    "cafe_drama" -> "Drama"
+    "robot_future" -> "3D"
+    else -> badge
+}
