@@ -26,12 +26,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.MovieCreation
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -194,7 +197,12 @@ fun SeriesDetailScreen(
     onAddCharacter: () -> Unit,
     onEditCharacter: (CharacterBibleEntry) -> Unit,
     onUpdateSeriesInfo: (String, String, String, String) -> Unit = { _, _, _, _ -> },
-    onAddEpisode: (String, String, String) -> Unit = { _, _, _ -> }
+    onAddEpisode: (String, String, String) -> Unit = { _, _, _ -> },
+    isBatchBuilding: Boolean = false,
+    batchProgressText: String = "",
+    onBatchGenerateEpisodes: (DramaSeries) -> Unit = {},
+    onBuildSeriesTrailer: (DramaSeries) -> Unit = {},
+    onSaveCastToLibrary: (List<CharacterBibleEntry>) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
     var tab by remember { mutableIntStateOf(0) } // 0 = পর্বের তালিকা, 1 = চরিত্রের খাতা
@@ -269,6 +277,62 @@ fun SeriesDetailScreen(
                                     .fillMaxWidth()
                                     .testTag("open_scriptboard_studio_btn")
                             )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = { onBatchGenerateEpisodes(series) },
+                                    enabled = !isBatchBuilding,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = StudioCyan,
+                                        contentColor = Color.Black
+                                    ),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("batch_build_episodes_btn")
+                                ) {
+                                    if (isBatchBuilding) {
+                                        CircularProgressIndicator(strokeWidth = 2.dp, color = Color.Black, modifier = Modifier.size(16.dp))
+                                    } else {
+                                        Icon(Icons.Rounded.AutoAwesome, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isBatchBuilding) "তৈরি হচ্ছে..." else "সব পর্ব ব্যাচ তৈরি",
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                OutlinedButton(
+                                    onClick = { onBuildSeriesTrailer(series) },
+                                    enabled = !isBatchBuilding,
+                                    border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.7f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(48.dp)
+                                        .testTag("build_series_trailer_btn")
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(
+                                        text = "টিজার/ট্রেলার",
+                                        color = StudioAmber,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (isBatchBuilding && batchProgressText.isNotBlank()) {
+                                Text(
+                                    text = batchProgressText,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StudioCyan
+                                )
+                            }
                             OutlinedButton(
                                 onClick = {
                                     newEpTitle = ""
@@ -334,14 +398,30 @@ fun SeriesDetailScreen(
                     }
                 } else {
                     item(key = "add_character_header") {
-                        StudioPrimaryButton(
-                            text = "নতুন চরিত্র ডিজাইন করুন",
-                            icon = Icons.Rounded.Add,
-                            onClick = onAddCharacter,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("add_character_button")
-                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            StudioPrimaryButton(
+                                text = "নতুন চরিত্র ডিজাইন করুন",
+                                icon = Icons.Rounded.Add,
+                                onClick = onAddCharacter,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("add_character_button")
+                            )
+                            if (series.characters.isNotEmpty()) {
+                                OutlinedButton(
+                                    onClick = { onSaveCastToLibrary(series.characters) },
+                                    border = BorderStroke(1.dp, StudioSuccess.copy(alpha = 0.6f)),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(48.dp)
+                                        .testTag("save_series_cast_library_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Bookmark, contentDescription = null, tint = StudioSuccess, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("সব চরিত্র স্থায়ী লাইব্রেরিতে সেভ করুন", color = StudioSuccess)
+                                }
+                            }
+                        }
                     }
                     items(series.characters, key = { it.id }) { ch ->
                         val pColor = StudioJsonCodec.parseColorSafe(ch.primaryColorHex, StudioCyan)

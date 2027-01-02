@@ -9,7 +9,11 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.core.AppLanguage
+import com.example.core.BanglaDialect
 import com.example.core.CrashReportStore
+import com.example.core.ModelConfig
+import com.example.core.StoryAudienceMode
+import com.example.core.StoryDirectorPresets
 import com.example.data.ai.AiStudioRepository
 import com.example.data.ai.DetailedTranscriptResult
 import com.example.data.ai.VoiceChatMessage
@@ -17,9 +21,12 @@ import com.example.data.cloud.FirestoreStudioRepository
 import com.example.data.local.ChannelBrandingStore
 import com.example.data.local.DialogueLabLine
 import com.example.data.local.DialogueLabStore
+import com.example.data.local.SavedPhotoCastStore
 import com.example.data.local.StudioDatabase
 import com.example.data.local.StudioRepository
 import com.example.media.BanglaPdfManualGenerator
+import com.example.media.CharacterPhotoHelper
+import com.example.media.CharacterPhotoRef
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -100,7 +107,16 @@ data class AsyncTaskState(
 data class LiveStudioGenState(
     val isStreaming: Boolean = false,
     val isEnhancingPrompt: Boolean = false,
+    val isGeneratingStoryPrompt: Boolean = false,
+    val isGeneratingSeriesConcept: Boolean = false,
     val isGeneratingBackground: Boolean = false,
+    val selectedAiModelId: String = ModelConfig.AUTO_MODEL_ID,
+    val lastPromptModelUsed: String = "",
+    val seriesConceptModelUsed: String = "",
+    val promptGenStatus: String = "",
+    val seriesConceptStatus: String = "",
+    val promptGenError: String? = null,
+    val seriesConceptError: String? = null,
     val statusText: String = "",
     val modelId: String = "",
     val streamTitle: String = "",
@@ -111,6 +127,20 @@ data class LiveStudioGenState(
     val autoProduceStage: String = "", // "", "storyboard", "direct", "voice", "done"
     val voicesGeneratedCount: Int = 0,
     val studioBackgroundPath: String? = null,
+    val characterPhotos: List<CharacterPhotoRef> = emptyList(),
+    val photoDerivedCast: List<CharacterBibleEntry> = emptyList(),
+    val isAnalyzingCharacterPhotos: Boolean = false,
+    val photoCastStatus: String = "",
+    val photoCastError: String? = null,
+    val lastPhotoCastModelUsed: String = "",
+    val selectedDialect: BanglaDialect = BanglaDialect.STANDARD,
+    val selectedAudienceMode: StoryAudienceMode = StoryAudienceMode.FAMILY_DRAMA,
+    val autoWardrobeEnabled: Boolean = true,
+    val autoVoiceMapEnabled: Boolean = true,
+    val autoAmbienceSyncEnabled: Boolean = true,
+    val savedPhotoCast: List<CharacterBibleEntry> = emptyList(),
+    val isBatchBuildingEpisodes: Boolean = false,
+    val batchSeriesProgress: String = "",
     val completedProject: StudioProject? = null,
     val errorMessage: String? = null
 )
@@ -205,6 +235,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
     private var bgGenJob: Job? = null
     private var liveStudioJob: Job? = null
     private var promptEnhanceJob: Job? = null
+    private var storyPromptJob: Job? = null
+    private var seriesConceptJob: Job? = null
     private val projectSyncJobs = mutableMapOf<String, Job>()
     private val timelineUndoStack = mutableListOf<TimelineState>()
     private val timelineRedoStack = mutableListOf<TimelineState>()
@@ -223,7 +255,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         val savedLang = runCatching {
             AppLanguage.fromCode(prefs.getString("app_language", AppLanguage.BN.code))
         }.getOrDefault(AppLanguage.BN)
-        _uiState.update { it.copy(appLanguage = savedLang) }
+        val savedCast = runCatching { SavedPhotoCastStore.loadAll(application) }.getOrDefault(emptyList())
+        _uiState.update {
+            it.copy(
+                appLanguage = savedLang,
+                liveStudioGen = it.liveStudioGen.copy(savedPhotoCast = savedCast)
+            )
+        }
         runCatching { Firebase.auth.currentUser?.uid }.getOrNull()?.let { uid ->
             startCloudSync(uid)
         }
@@ -788,6 +826,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
             else -> 7
         }
         val currentBgPath = _uiState.value.liveStudioGen.studioBackgroundPath
+        val preferredModelId = _uiState.value.liveStudioGen.selectedAiModelId
         liveStudioJob?.cancel()
         liveStudioJob = viewModelScope.launch {
             _uiState.update {
@@ -795,14 +834,28 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     errorMessage = null,
                     liveStudioGen = LiveStudioGenState(
                         isStreaming = true,
+                        selectedAiModelId = preferredModelId,
+                        lastPromptModelUsed = it.liveStudioGen.lastPromptModelUsed,
+                        seriesConceptModelUsed = it.liveStudioGen.seriesConceptModelUsed,
                         statusText = if (it.appLanguage == AppLanguage.EN) "Connecting to Firebase AI..." else "Firebase AI-এর সাথে সংযোগ হচ্ছে...",
                         targetSceneCount = targetScenes,
                         autoProduceStage = "storyboard",
-                        studioBackgroundPath = currentBgPath
+                        studioBackgroundPath = currentBgPath,
+                        characterPhotos = it.liveStudioGen.characterPhotos,
+                        photoDerivedCast = it.liveStudioGen.photoDerivedCast,
+                        lastPhotoCastModelUsed = it.liveStudioGen.lastPhotoCastModelUsed,
+                        selectedDialect = it.liveStudioGen.selectedDialect,
+                        selectedAudienceMode = it.liveStudioGen.selectedAudienceMode,
+                        autoWardrobeEnabled = it.liveStudioGen.autoWardrobeEnabled,
+                        autoVoiceMapEnabled = it.liveStudioGen.autoVoiceMapEnabled,
+                        autoAmbienceSyncEnabled = it.liveStudioGen.autoAmbienceSyncEnabled,
+                        savedPhotoCast = it.liveStudioGen.savedPhotoCast
                     )
                 )
             }
             try {
+                val activeDialect = _uiState.value.liveStudioGen.selectedDialect
+                val activeAudience = _uiState.value.liveStudioGen.selectedAudienceMode
                 val result = aiRepository.generateStoryboardFromPromptStreaming(
                     promptText = promptText,
                     style = style,
@@ -811,6 +864,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     visualModeLabel = visualMode.labelBn,
                     preferredBackground = backgroundTheme,
                     preferredCharacters = selectedCharacters,
+                    preferredModelId = preferredModelId,
+                    dialect = activeDialect,
+                    audienceMode = activeAudience,
                     onStatus = { status ->
                         _uiState.update { s ->
                             s.copy(liveStudioGen = s.liveStudioGen.copy(statusText = status))
@@ -844,8 +900,21 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     }
                 )
                 val bgUri = currentBgPath?.let { path -> Uri.fromFile(File(path)).toString() }
-                var projectScenes = result.scenes.mapIndexed { idx, sc ->
+                val genOpts = _uiState.value.liveStudioGen
+                val polishedScenes = StoryDirectorPresets.applyAutoPolishToScenes(
+                    scenes = result.scenes,
+                    cast = selectedCharacters,
+                    autoWardrobe = genOpts.autoWardrobeEnabled,
+                    autoVoice = genOpts.autoVoiceMapEnabled,
+                    autoAmbience = genOpts.autoAmbienceSyncEnabled
+                )
+                var projectScenes = polishedScenes.mapIndexed { idx, sc ->
                     if (idx == 0 && bgUri != null && sc.imageUri.isNullOrBlank()) sc.copy(imageUri = bgUri) else sc
+                }
+                val detectedBgm = if (genOpts.autoAmbienceSyncEnabled && projectScenes.isNotEmpty()) {
+                    StoryDirectorPresets.autoAmbienceForScene(projectScenes.first()).first
+                } else {
+                    BgMusicPreset.CALM
                 }
                 var project = StudioProject(
                     id = UUID.randomUUID().toString(),
@@ -857,6 +926,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     aspectRatio = aspectRatio,
                     totalDurationSec = durationSec,
                     prompt = promptText,
+                    bgMusicPreset = detectedBgm,
                     summary = result.summary,
                     scenes = projectScenes
                 )
@@ -967,6 +1037,9 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         lastModelUsed = result.modelUsed,
                         liveStudioGen = LiveStudioGenState(
                             isStreaming = false,
+                            selectedAiModelId = preferredModelId,
+                            lastPromptModelUsed = it.liveStudioGen.lastPromptModelUsed,
+                            seriesConceptModelUsed = it.liveStudioGen.seriesConceptModelUsed,
                             modelId = result.modelUsed,
                             streamTitle = project.title,
                             streamSummary = project.summary,
@@ -1045,13 +1118,18 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     language = language,
                     visualModeLabel = visualMode.labelBn,
                     backgroundTheme = backgroundTheme,
+                    preferredModelId = _uiState.value.liveStudioGen.selectedAiModelId,
                     onChunk = { partial -> onStreamText(partial) }
                 )
                 onStreamText(enhanced)
                 _uiState.update {
                     it.copy(
                         lastModelUsed = modelUsed,
-                        liveStudioGen = it.liveStudioGen.copy(isEnhancingPrompt = false)
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isEnhancingPrompt = false,
+                            lastPromptModelUsed = modelUsed,
+                            promptGenError = null
+                        )
                     )
                 }
             } catch (e: TimeoutCancellationException) {
@@ -1073,6 +1151,183 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         liveStudioGen = it.liveStudioGen.copy(
                             isEnhancingPrompt = false,
                             errorMessage = formatAiError("প্রম্পট সাজানো ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun setSelectedAiModel(modelId: String) {
+        _uiState.update {
+            it.copy(liveStudioGen = it.liveStudioGen.copy(selectedAiModelId = modelId))
+        }
+    }
+
+    fun clearPromptGenError() {
+        _uiState.update {
+            it.copy(liveStudioGen = it.liveStudioGen.copy(promptGenError = null))
+        }
+    }
+
+    fun clearSeriesConceptError() {
+        _uiState.update {
+            it.copy(liveStudioGen = it.liveStudioGen.copy(seriesConceptError = null))
+        }
+    }
+
+    fun generateStoryPromptFromTopic(
+        topic: String,
+        selectedCharacters: List<CharacterBibleEntry>,
+        style: String,
+        language: String,
+        durationSec: Int,
+        visualMode: VisualMode,
+        backgroundTheme: BackgroundTheme,
+        onStreamText: (String) -> Unit
+    ) {
+        storyPromptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        storyPromptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isGeneratingStoryPrompt = true,
+                        promptGenError = null,
+                        promptGenStatus = "AI দিয়ে পুরো গল্পের প্রম্পট তৈরি হচ্ছে..."
+                    )
+                )
+            }
+            try {
+                val result = aiRepository.generateStoryPromptFromTopicStreaming(
+                    topic = topic,
+                    selectedCharacters = selectedCharacters,
+                    style = style,
+                    language = language,
+                    durationSec = durationSec,
+                    visualModeLabel = visualMode.labelBn,
+                    backgroundTheme = backgroundTheme,
+                    preferredModelId = preferredModel,
+                    dialect = _uiState.value.liveStudioGen.selectedDialect,
+                    audienceMode = _uiState.value.liveStudioGen.selectedAudienceMode,
+                    onStatus = { status ->
+                        _uiState.update { s ->
+                            s.copy(liveStudioGen = s.liveStudioGen.copy(promptGenStatus = status))
+                        }
+                    },
+                    onChunk = { partial -> onStreamText(partial) }
+                )
+                onStreamText(result.promptText)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = result.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            lastPromptModelUsed = result.modelUsed,
+                            promptGenStatus = "",
+                            promptGenError = null
+                        ),
+                        infoMessage = "${ModelConfig.displayNameForModel(result.modelUsed)} দিয়ে গল্পের প্রম্পট তৈরি হয়েছে!"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Story prompt generation timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            promptGenStatus = "",
+                            promptGenError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। একটু পরে আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Story prompt generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            promptGenStatus = "",
+                            promptGenError = formatAiError("গল্প প্রম্পট তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateSeriesConceptFromTopic(
+        topic: String,
+        genre: String,
+        episodeCount: Int,
+        style: String,
+        language: String,
+        onGenerated: (title: String, premise: String) -> Unit
+    ) {
+        seriesConceptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        seriesConceptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isGeneratingSeriesConcept = true,
+                        seriesConceptError = null,
+                        seriesConceptStatus = "AI দিয়ে ড্রামা সিরিজের প্রম্পট তৈরি হচ্ছে..."
+                    )
+                )
+            }
+            try {
+                val draft = aiRepository.generateSeriesConceptFromTopic(
+                    topic = topic,
+                    genre = genre,
+                    episodeCount = episodeCount,
+                    style = style,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    dialect = _uiState.value.liveStudioGen.selectedDialect,
+                    audienceMode = _uiState.value.liveStudioGen.selectedAudienceMode,
+                    onStatus = { status ->
+                        _uiState.update { s ->
+                            s.copy(liveStudioGen = s.liveStudioGen.copy(seriesConceptStatus = status))
+                        }
+                    }
+                )
+                onGenerated(draft.title, draft.premise)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = draft.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingSeriesConcept = false,
+                            seriesConceptModelUsed = draft.modelUsed,
+                            seriesConceptStatus = "",
+                            seriesConceptError = null
+                        ),
+                        infoMessage = "${ModelConfig.displayNameForModel(draft.modelUsed)} দিয়ে সিরিজের স্টোরি প্রম্পট তৈরি হয়েছে!"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Series concept generation timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingSeriesConcept = false,
+                            seriesConceptStatus = "",
+                            seriesConceptError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। একটু পরে আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Series concept generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingSeriesConcept = false,
+                            seriesConceptStatus = "",
+                            seriesConceptError = formatAiError("সিরিজ প্রম্পট তৈরি ব্যর্থ", e)
                         )
                     )
                 }
@@ -1281,6 +1536,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     mimeType = pair.second,
                     durationSec = duration,
                     language = language,
+                    preferredModelId = _uiState.value.liveStudioGen.selectedAiModelId,
                     onStatus = { status ->
                         _uiState.update { s -> s.copy(asyncTask = s.asyncTask.copy(statusText = status)) }
                     }
@@ -1400,19 +1656,755 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun generateStoryPromptFromAudio(
+        audioUriOverride: String? = null,
+        style: String,
+        language: String,
+        onGenerated: (String) -> Unit
+    ) {
+        val path = audioUriOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.recordedAudioPath
+        if (path.isNullOrBlank()) {
+            _uiState.update { it.copy(errorMessage = "আগে যেকোনো অডিও রেকর্ড বা আপলোড করুন।") }
+            return
+        }
+        storyPromptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        storyPromptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isGeneratingStoryPrompt = true,
+                        promptGenError = null,
+                        promptGenStatus = "অডিও শুনে পুরো গল্পের প্রম্পট তৈরি হচ্ছে..."
+                    ),
+                    errorMessage = null
+                )
+            }
+            try {
+                val pair = audioController.readAudioBytesAndMime(path)
+                    ?: throw IllegalStateException("অডিও ফাইল পড়া যায়নি।")
+                val duration = audioController.getAudioDurationSec(path)
+                    .takeIf { it > 0.0 }
+                    ?: _uiState.value.recordedAudioDurationSec.coerceAtLeast(5.0)
+                val result = aiRepository.generateStoryPromptFromAudio(
+                    audioBytes = pair.first,
+                    mimeType = pair.second,
+                    durationSec = duration,
+                    style = style,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    onStatus = { status ->
+                        _uiState.update { s -> s.copy(liveStudioGen = s.liveStudioGen.copy(promptGenStatus = status)) }
+                    },
+                    onChunk = { partial -> onGenerated(partial) }
+                )
+                onGenerated(result.promptText)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = result.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            lastPromptModelUsed = result.modelUsed,
+                            promptGenStatus = "",
+                            promptGenError = null
+                        ),
+                        infoMessage = "${ModelConfig.displayNameForModel(result.modelUsed)} দিয়ে অডিও থেকে গল্পের প্রম্পট তৈরি হয়েছে!"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Audio story prompt timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            promptGenStatus = "",
+                            promptGenError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio story prompt failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            promptGenStatus = "",
+                            promptGenError = formatAiError("অডিও থেকে প্রম্পট তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateFullStoryFromAudio(
+        audioUriOverride: String? = null,
+        style: String,
+        language: String,
+        durationSec: Int,
+        aspectRatio: AspectRatioOption,
+        visualMode: VisualMode,
+        backgroundTheme: BackgroundTheme,
+        selectedCharacters: List<CharacterBibleEntry>,
+        autoProduce: Boolean,
+        onPromptReady: (String) -> Unit
+    ) {
+        val path = audioUriOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.recordedAudioPath
+        if (path.isNullOrBlank()) {
+            _uiState.update { it.copy(errorMessage = "আগে যেকোনো অডিও রেকর্ড বা আপলোড করুন।") }
+            return
+        }
+        storyPromptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        storyPromptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isGeneratingStoryPrompt = true,
+                        promptGenError = null,
+                        promptGenStatus = "অডিও থেকে পুরো গল্প বের করে স্টোরিবোর্ড তৈরি শুরু হচ্ছে..."
+                    ),
+                    errorMessage = null
+                )
+            }
+            try {
+                val pair = audioController.readAudioBytesAndMime(path)
+                    ?: throw IllegalStateException("অডিও ফাইল পড়া যায়নি।")
+                val duration = audioController.getAudioDurationSec(path)
+                    .takeIf { it > 0.0 }
+                    ?: _uiState.value.recordedAudioDurationSec.coerceAtLeast(5.0)
+                val result = aiRepository.generateStoryPromptFromAudio(
+                    audioBytes = pair.first,
+                    mimeType = pair.second,
+                    durationSec = duration,
+                    style = style,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    onStatus = { status ->
+                        _uiState.update { s -> s.copy(liveStudioGen = s.liveStudioGen.copy(promptGenStatus = status)) }
+                    }
+                )
+                onPromptReady(result.promptText)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = result.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            lastPromptModelUsed = result.modelUsed,
+                            promptGenStatus = "",
+                            promptGenError = null
+                        )
+                    )
+                }
+                generateLiveStudioFromPrompt(
+                    promptText = result.promptText,
+                    style = style,
+                    language = language,
+                    durationSec = durationSec,
+                    aspectRatio = aspectRatio,
+                    visualMode = visualMode,
+                    backgroundTheme = backgroundTheme,
+                    selectedCharacters = selectedCharacters,
+                    autoProduce = autoProduce
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Full story from audio timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            promptGenStatus = "",
+                            promptGenError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Full story from audio failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingStoryPrompt = false,
+                            promptGenStatus = "",
+                            promptGenError = formatAiError("অডিও থেকে পুরো গল্প তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateDramaSeriesFromAudio(
+        audioUriOverride: String? = null,
+        genre: String,
+        episodeCount: Int,
+        visualStyle: String,
+        language: String,
+        createFullSeriesNow: Boolean = true,
+        onConceptGenerated: (title: String, premise: String) -> Unit = { _, _ -> }
+    ) {
+        val path = audioUriOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.recordedAudioPath
+        if (path.isNullOrBlank()) {
+            _uiState.update { it.copy(errorMessage = "আগে যেকোনো অডিও রেকর্ড বা আপলোড করুন।") }
+            return
+        }
+        seriesConceptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        seriesConceptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isGeneratingSeriesConcept = true,
+                        seriesConceptError = null,
+                        seriesConceptStatus = "অডিও বিশ্লেষণ করে ড্রামা সিরিজের গল্প তৈরি হচ্ছে..."
+                    ),
+                    errorMessage = null
+                )
+            }
+            try {
+                val pair = audioController.readAudioBytesAndMime(path)
+                    ?: throw IllegalStateException("অডিও ফাইল পড়া যায়নি।")
+                val duration = audioController.getAudioDurationSec(path)
+                    .takeIf { it > 0.0 }
+                    ?: _uiState.value.recordedAudioDurationSec.coerceAtLeast(5.0)
+                val draft = aiRepository.generateSeriesConceptFromAudio(
+                    audioBytes = pair.first,
+                    mimeType = pair.second,
+                    durationSec = duration,
+                    genre = genre,
+                    episodeCount = episodeCount,
+                    style = visualStyle,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    onStatus = { status ->
+                        _uiState.update { s -> s.copy(liveStudioGen = s.liveStudioGen.copy(seriesConceptStatus = status)) }
+                    }
+                )
+                onConceptGenerated(draft.title, draft.premise)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = draft.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingSeriesConcept = false,
+                            seriesConceptModelUsed = draft.modelUsed,
+                            seriesConceptStatus = "",
+                            seriesConceptError = null
+                        ),
+                        infoMessage = "${ModelConfig.displayNameForModel(draft.modelUsed)} দিয়ে অডিও থেকে সিরিজ প্রম্পট তৈরি হয়েছে!"
+                    )
+                }
+                if (createFullSeriesNow) {
+                    createDramaSeries(
+                        titleHint = draft.title,
+                        genre = genre,
+                        premise = draft.premise,
+                        episodeCount = episodeCount,
+                        visualStyle = visualStyle
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Audio series generation timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingSeriesConcept = false,
+                            seriesConceptStatus = "",
+                            seriesConceptError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Audio series generation failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isGeneratingSeriesConcept = false,
+                            seriesConceptStatus = "",
+                            seriesConceptError = formatAiError("অডিও থেকে সিরিজ তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    // ---- MULTI-CHARACTER PHOTO + STORY / AUDIO MULTIMODAL ----
+    fun addCharacterPhotos(uris: List<String>) {
+        if (uris.isEmpty()) return
+        _uiState.update { state ->
+            val current = state.liveStudioGen.characterPhotos
+            val existingUris = current.mapTo(mutableSetOf()) { it.uriString }
+            val additions = uris
+                .filter { it.isNotBlank() && it !in existingUris }
+                .take((ModelConfig.MAX_CHARACTER_PHOTOS - current.size).coerceAtLeast(0))
+                .map { uri -> CharacterPhotoRef(uriString = uri) }
+            if (additions.isEmpty()) {
+                state.copy(
+                    infoMessage = if (current.size >= ModelConfig.MAX_CHARACTER_PHOTOS) {
+                        "সর্বোচ্চ ${ModelConfig.MAX_CHARACTER_PHOTOS}টি চরিত্রের ছবি যোগ করা যাবে।"
+                    } else null
+                )
+            } else {
+                state.copy(
+                    liveStudioGen = state.liveStudioGen.copy(
+                        characterPhotos = current + additions,
+                        photoCastError = null
+                    )
+                )
+            }
+        }
+    }
+
+    fun updateCharacterPhotoMeta(id: String, name: String, role: String) {
+        _uiState.update { state ->
+            state.copy(
+                liveStudioGen = state.liveStudioGen.copy(
+                    characterPhotos = state.liveStudioGen.characterPhotos.map { ref ->
+                        if (ref.id == id) ref.copy(name = name, role = role) else ref
+                    }
+                )
+            )
+        }
+    }
+
+    fun removeCharacterPhoto(id: String) {
+        _uiState.update { state ->
+            state.copy(
+                liveStudioGen = state.liveStudioGen.copy(
+                    characterPhotos = state.liveStudioGen.characterPhotos.filterNot { it.id == id },
+                    photoDerivedCast = state.liveStudioGen.photoDerivedCast.filterNot { it.id == id },
+                    photoCastError = null
+                )
+            )
+        }
+    }
+
+    fun clearCharacterPhotos() {
+        _uiState.update { state ->
+            state.copy(
+                liveStudioGen = state.liveStudioGen.copy(
+                    characterPhotos = emptyList(),
+                    photoDerivedCast = emptyList(),
+                    photoCastStatus = "",
+                    photoCastError = null
+                )
+            )
+        }
+    }
+
+    fun clearPhotoCastError() {
+        _uiState.update { state ->
+            state.copy(liveStudioGen = state.liveStudioGen.copy(photoCastError = null))
+        }
+    }
+
+    private suspend fun encodeOptionalAudio(audioUriOverride: String?): Triple<ByteArray, String, Double>? {
+        val audioPath = audioUriOverride?.takeIf { it.isNotBlank() } ?: _uiState.value.recordedAudioPath
+        if (audioPath.isNullOrBlank()) return null
+        val pair = audioController.readAudioBytesAndMime(audioPath) ?: return null
+        val dur = audioController.getAudioDurationSec(audioPath)
+            .takeIf { it > 0.0 }
+            ?: _uiState.value.recordedAudioDurationSec.coerceAtLeast(5.0)
+        return Triple(pair.first, pair.second, dur)
+    }
+
+    fun generateStoryPromptFromPhotosAndMedia(
+        topicHint: String,
+        style: String,
+        language: String,
+        audioUriOverride: String? = null,
+        onGenerated: (String) -> Unit
+    ) {
+        val photos = _uiState.value.liveStudioGen.characterPhotos
+        val hasAudio = !audioUriOverride.isNullOrBlank() || !_uiState.value.recordedAudioPath.isNullOrBlank()
+        if (photos.isEmpty() && !hasAudio && topicHint.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        photoCastError = "অন্তত ১টি চরিত্রের ছবি, অডিও বা গল্পের টপিক দিন।"
+                    )
+                )
+            }
+            return
+        }
+        storyPromptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        storyPromptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isAnalyzingCharacterPhotos = true,
+                        isGeneratingStoryPrompt = true,
+                        photoCastError = null,
+                        promptGenError = null,
+                        photoCastStatus = "চরিত্রের ছবি ও মিডিয়া প্রস্তুত হচ্ছে..."
+                    )
+                )
+            }
+            try {
+                val encodedPhotos = withContext(Dispatchers.IO) {
+                    CharacterPhotoHelper.encodePhotosForAi(getApplication(), photos)
+                }
+                val audioPayload = withContext(Dispatchers.IO) { encodeOptionalAudio(audioUriOverride) }
+                val result = aiRepository.generateStoryPromptFromPhotosAndMedia(
+                    photos = encodedPhotos,
+                    audioBytes = audioPayload?.first,
+                    audioMimeType = audioPayload?.second,
+                    audioDurationSec = audioPayload?.third ?: 0.0,
+                    topicHint = topicHint.trim(),
+                    style = style,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    onStatus = { status ->
+                        _uiState.update { s ->
+                            s.copy(liveStudioGen = s.liveStudioGen.copy(photoCastStatus = status, promptGenStatus = status))
+                        }
+                    },
+                    onChunk = { partial -> onGenerated(partial) }
+                )
+                onGenerated(result.promptText)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = result.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingStoryPrompt = false,
+                            photoCastStatus = "",
+                            promptGenStatus = "",
+                            lastPhotoCastModelUsed = result.modelUsed,
+                            lastPromptModelUsed = result.modelUsed
+                        ),
+                        infoMessage = "${ModelConfig.displayNameForModel(result.modelUsed)} দিয়ে ছবি ও মিডিয়া থেকে স্টোরি প্রম্পট তৈরি হয়েছে!"
+                    )
+                }
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Photo story prompt timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingStoryPrompt = false,
+                            photoCastStatus = "",
+                            promptGenStatus = "",
+                            photoCastError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Photo story prompt failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingStoryPrompt = false,
+                            photoCastStatus = "",
+                            promptGenStatus = "",
+                            photoCastError = formatAiError("ছবি থেকে স্টোরি প্রম্পট তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateFullStoryFromPhotosAndMedia(
+        topicHint: String,
+        style: String,
+        language: String,
+        durationSec: Int,
+        aspectRatio: AspectRatioOption,
+        visualMode: VisualMode,
+        backgroundTheme: BackgroundTheme,
+        fallbackCharacters: List<CharacterBibleEntry>,
+        autoProduce: Boolean,
+        audioUriOverride: String? = null,
+        onPromptReady: (String) -> Unit
+    ) {
+        val photos = _uiState.value.liveStudioGen.characterPhotos
+        val hasAudio = !audioUriOverride.isNullOrBlank() || !_uiState.value.recordedAudioPath.isNullOrBlank()
+        if (photos.isEmpty() && !hasAudio && topicHint.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        photoCastError = "অন্তত ১টি চরিত্রের ছবি, অডিও বা গল্পের টপিক দিন।"
+                    )
+                )
+            }
+            return
+        }
+        storyPromptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        storyPromptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isAnalyzingCharacterPhotos = true,
+                        isGeneratingStoryPrompt = true,
+                        photoCastError = null,
+                        promptGenError = null,
+                        photoCastStatus = "চরিত্রের ছবি বিশ্লেষণ ও কাস্ট তৈরি হচ্ছে..."
+                    )
+                )
+            }
+            try {
+                val encodedPhotos = withContext(Dispatchers.IO) {
+                    CharacterPhotoHelper.encodePhotosForAi(getApplication(), photos)
+                }
+                val audioPayload = withContext(Dispatchers.IO) { encodeOptionalAudio(audioUriOverride) }
+                val derivedCast = if (encodedPhotos.isNotEmpty()) {
+                    val (castList, castModel) = aiRepository.buildCharacterBibleFromPhotos(
+                        photos = encodedPhotos,
+                        storyContext = topicHint.trim(),
+                        style = style,
+                        language = language,
+                        preferredModelId = preferredModel,
+                        onStatus = { status ->
+                            _uiState.update { s -> s.copy(liveStudioGen = s.liveStudioGen.copy(photoCastStatus = status)) }
+                        }
+                    )
+                    _uiState.update { s ->
+                        s.copy(
+                            lastModelUsed = castModel,
+                            liveStudioGen = s.liveStudioGen.copy(
+                                photoDerivedCast = castList,
+                                lastPhotoCastModelUsed = castModel
+                            )
+                        )
+                    }
+                    castList
+                } else {
+                    emptyList()
+                }
+                val promptResult = aiRepository.generateStoryPromptFromPhotosAndMedia(
+                    photos = encodedPhotos,
+                    audioBytes = audioPayload?.first,
+                    audioMimeType = audioPayload?.second,
+                    audioDurationSec = audioPayload?.third ?: 0.0,
+                    topicHint = topicHint.trim(),
+                    style = style,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    onStatus = { status ->
+                        _uiState.update { s ->
+                            s.copy(liveStudioGen = s.liveStudioGen.copy(photoCastStatus = status, promptGenStatus = status))
+                        }
+                    }
+                )
+                onPromptReady(promptResult.promptText)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = promptResult.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingStoryPrompt = false,
+                            photoCastStatus = "",
+                            promptGenStatus = "",
+                            lastPhotoCastModelUsed = promptResult.modelUsed,
+                            lastPromptModelUsed = promptResult.modelUsed
+                        )
+                    )
+                }
+                val activeCast = if (derivedCast.isNotEmpty()) derivedCast.take(3) else fallbackCharacters
+                generateLiveStudioFromPrompt(
+                    promptText = promptResult.promptText,
+                    style = style,
+                    language = language,
+                    durationSec = durationSec,
+                    aspectRatio = aspectRatio,
+                    visualMode = visualMode,
+                    backgroundTheme = backgroundTheme,
+                    selectedCharacters = activeCast,
+                    autoProduce = autoProduce
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Full story from photos failed (timeout)", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingStoryPrompt = false,
+                            photoCastStatus = "",
+                            promptGenStatus = "",
+                            photoCastError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Full story from photos failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingStoryPrompt = false,
+                            photoCastStatus = "",
+                            promptGenStatus = "",
+                            photoCastError = formatAiError("ছবি থেকে পুরো গল্প তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    fun generateDramaSeriesFromPhotosAndMedia(
+        topicHint: String,
+        genre: String,
+        episodeCount: Int,
+        visualStyle: String,
+        language: String,
+        audioUriOverride: String? = null,
+        onConceptGenerated: (title: String, premise: String) -> Unit = { _, _ -> }
+    ) {
+        val photos = _uiState.value.liveStudioGen.characterPhotos
+        val hasAudio = !audioUriOverride.isNullOrBlank() || !_uiState.value.recordedAudioPath.isNullOrBlank()
+        if (photos.isEmpty() && !hasAudio && topicHint.isBlank()) {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        photoCastError = "অন্তত ১টি চরিত্রের ছবি, অডিও বা সিরিজের টপিক দিন।"
+                    )
+                )
+            }
+            return
+        }
+        seriesConceptJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
+        seriesConceptJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isAnalyzingCharacterPhotos = true,
+                        isGeneratingSeriesConcept = true,
+                        photoCastError = null,
+                        seriesConceptError = null,
+                        photoCastStatus = "ছবি দেখে চরিত্রের খাতা ও সিরিজের গল্প তৈরি হচ্ছে..."
+                    )
+                )
+            }
+            try {
+                val encodedPhotos = withContext(Dispatchers.IO) {
+                    CharacterPhotoHelper.encodePhotosForAi(getApplication(), photos)
+                }
+                val audioPayload = withContext(Dispatchers.IO) { encodeOptionalAudio(audioUriOverride) }
+                val derivedCast = if (encodedPhotos.isNotEmpty()) {
+                    val (castList, castModel) = aiRepository.buildCharacterBibleFromPhotos(
+                        photos = encodedPhotos,
+                        storyContext = topicHint.trim(),
+                        style = visualStyle,
+                        language = language,
+                        preferredModelId = preferredModel,
+                        onStatus = { status ->
+                            _uiState.update { s -> s.copy(liveStudioGen = s.liveStudioGen.copy(photoCastStatus = status)) }
+                        }
+                    )
+                    _uiState.update { s ->
+                        s.copy(
+                            lastModelUsed = castModel,
+                            liveStudioGen = s.liveStudioGen.copy(
+                                photoDerivedCast = castList,
+                                lastPhotoCastModelUsed = castModel
+                            )
+                        )
+                    }
+                    castList
+                } else {
+                    emptyList()
+                }
+                val draft = aiRepository.generateSeriesConceptFromPhotosAndMedia(
+                    photos = encodedPhotos,
+                    audioBytes = audioPayload?.first,
+                    audioMimeType = audioPayload?.second,
+                    audioDurationSec = audioPayload?.third ?: 0.0,
+                    topicHint = topicHint.trim(),
+                    genre = genre,
+                    episodeCount = episodeCount,
+                    style = visualStyle,
+                    language = language,
+                    preferredModelId = preferredModel,
+                    onStatus = { status ->
+                        _uiState.update { s ->
+                            s.copy(liveStudioGen = s.liveStudioGen.copy(photoCastStatus = status, seriesConceptStatus = status))
+                        }
+                    }
+                )
+                onConceptGenerated(draft.title, draft.premise)
+                _uiState.update {
+                    it.copy(
+                        lastModelUsed = draft.modelUsed,
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingSeriesConcept = false,
+                            photoCastStatus = "",
+                            seriesConceptStatus = "",
+                            lastPhotoCastModelUsed = draft.modelUsed,
+                            seriesConceptModelUsed = draft.modelUsed
+                        )
+                    )
+                }
+                createDramaSeries(
+                    titleHint = draft.title,
+                    genre = genre,
+                    premise = draft.premise,
+                    episodeCount = episodeCount,
+                    visualStyle = visualStyle,
+                    preferredCharacters = derivedCast
+                )
+            } catch (e: TimeoutCancellationException) {
+                Log.e(TAG, "Drama series from photos timed out", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingSeriesConcept = false,
+                            photoCastStatus = "",
+                            seriesConceptStatus = "",
+                            photoCastError = "সবগুলো ফ্রি মডেলেই সময় শেষ হয়েছে। আবার চেষ্টা করুন।"
+                        )
+                    )
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Drama series from photos failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(
+                            isAnalyzingCharacterPhotos = false,
+                            isGeneratingSeriesConcept = false,
+                            photoCastStatus = "",
+                            seriesConceptStatus = "",
+                            photoCastError = formatAiError("ছবি থেকে ড্রামা সিরিজ তৈরি ব্যর্থ", e)
+                        )
+                    )
+                }
+            }
+        }
+    }
+
     // ---- DRAMA SERIES ----
     fun createDramaSeries(
         titleHint: String,
         genre: String,
         premise: String,
         episodeCount: Int,
-        visualStyle: String
+        visualStyle: String,
+        preferredCharacters: List<CharacterBibleEntry> = emptyList()
     ) {
         if (premise.isBlank()) {
             _uiState.update { it.copy(errorMessage = "সিরিজের মূল গল্প লিখুন।") }
             return
         }
         activeJob?.cancel()
+        val preferredModel = _uiState.value.liveStudioGen.selectedAiModelId
         activeJob = viewModelScope.launch {
             _uiState.update {
                 it.copy(
@@ -1430,6 +2422,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     premise = premise,
                     episodeCount = episodeCount,
                     visualStyle = visualStyle,
+                    preferredModelId = preferredModel,
+                    preferredCharacters = preferredCharacters,
                     onStatus = { status ->
                         _uiState.update { s -> s.copy(asyncTask = s.asyncTask.copy(statusText = status)) }
                     }
@@ -1611,6 +2605,273 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    // ---- DIRECTOR CONTROLS: DIALECT, AUDIENCE, AUTO-SYNC, SAVED CAST, CUSTOM BG ----
+    fun setSelectedDialect(dialect: BanglaDialect) {
+        _uiState.update { it.copy(liveStudioGen = it.liveStudioGen.copy(selectedDialect = dialect)) }
+    }
+
+    fun setSelectedAudienceMode(mode: StoryAudienceMode) {
+        _uiState.update { it.copy(liveStudioGen = it.liveStudioGen.copy(selectedAudienceMode = mode)) }
+    }
+
+    fun setAutoWardrobeEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(liveStudioGen = it.liveStudioGen.copy(autoWardrobeEnabled = enabled)) }
+    }
+
+    fun setAutoVoiceMapEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(liveStudioGen = it.liveStudioGen.copy(autoVoiceMapEnabled = enabled)) }
+    }
+
+    fun setAutoAmbienceSyncEnabled(enabled: Boolean) {
+        _uiState.update { it.copy(liveStudioGen = it.liveStudioGen.copy(autoAmbienceSyncEnabled = enabled)) }
+    }
+
+    fun saveCastToSavedLibrary(entries: List<CharacterBibleEntry>) {
+        if (entries.isEmpty()) return
+        SavedPhotoCastStore.saveAll(getApplication(), entries)
+        val refreshed = SavedPhotoCastStore.loadAll(getApplication())
+        _uiState.update {
+            it.copy(
+                liveStudioGen = it.liveStudioGen.copy(savedPhotoCast = refreshed),
+                infoMessage = "${entries.size}টি চরিত্র স্থায়ী লাইব্রেরিতে সেভ হয়েছে!"
+            )
+        }
+    }
+
+    fun deleteSavedPhotoCastEntry(id: String) {
+        SavedPhotoCastStore.delete(getApplication(), id)
+        val refreshed = SavedPhotoCastStore.loadAll(getApplication())
+        _uiState.update {
+            it.copy(
+                liveStudioGen = it.liveStudioGen.copy(savedPhotoCast = refreshed),
+                infoMessage = "সংরক্ষিত চরিত্র সরানো হয়েছে।"
+            )
+        }
+    }
+
+    fun setCustomBackgroundPhotoFromUri(uriString: String) {
+        if (uriString.isBlank()) return
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val bmp = CharacterPhotoHelper.loadSafeBitmap(getApplication(), uriString, maxDim = 1280)
+                        ?: return@runCatching null
+                    val dir = File(getApplication<Application>().cacheDir, "custom_bgs").apply { mkdirs() }
+                    val file = File(dir, "bg_${System.currentTimeMillis()}.jpg")
+                    FileOutputStream(file).use { out ->
+                        bmp.compress(Bitmap.CompressFormat.JPEG, 86, out)
+                    }
+                    bmp.recycle()
+                    file.absolutePath
+                }.getOrNull()
+            }
+            if (savedPath != null) {
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(studioBackgroundPath = savedPath),
+                        infoMessage = "নিজস্ব ব্যাকগ্রাউন্ড ছবি স্টেজে যুক্ত হয়েছে!"
+                    )
+                }
+            } else {
+                _uiState.update { it.copy(errorMessage = "ব্যাকগ্রাউন্ড ছবি পড়া যায়নি।") }
+            }
+        }
+    }
+
+    fun batchGenerateAllEpisodes(series: DramaSeries) {
+        if (_uiState.value.liveStudioGen.isBatchBuildingEpisodes) return
+        val unbuilt = series.episodes.filter { it.linkedProjectId.isNullOrBlank() }.sortedBy { it.episodeNumber }
+        if (unbuilt.isEmpty()) {
+            _uiState.update { it.copy(infoMessage = "সব পর্ব ইতোমধ্যেই তৈরি করা হয়েছে!") }
+            return
+        }
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    liveStudioGen = it.liveStudioGen.copy(
+                        isBatchBuildingEpisodes = true,
+                        batchSeriesProgress = "পর্ব তৈরি শুরু হচ্ছে (0/${unbuilt.size})..."
+                    ),
+                    asyncTask = AsyncTaskState(
+                        isRunning = true,
+                        title = "সব পর্ব ব্যাচ তৈরি",
+                        statusText = "0/${unbuilt.size} পর্ব প্রস্তুত..."
+                    )
+                )
+            }
+            var workingSeries = series
+            var builtCount = 0
+            try {
+                val opts = _uiState.value.liveStudioGen
+                for ((idx, ep) in unbuilt.withIndex()) {
+                    val progressMsg = "পর্ব ${ep.episodeNumber} (${idx + 1}/${unbuilt.size}) তৈরি হচ্ছে..."
+                    _uiState.update {
+                        it.copy(
+                            liveStudioGen = it.liveStudioGen.copy(batchSeriesProgress = progressMsg),
+                            asyncTask = it.asyncTask.copy(statusText = progressMsg, progress = idx.toFloat() / unbuilt.size.toFloat())
+                        )
+                    }
+                    val result = aiRepository.generateEpisodeStoryboard(
+                        series = workingSeries,
+                        episode = ep,
+                        onStatus = { status ->
+                            _uiState.update { s ->
+                                s.copy(
+                                    liveStudioGen = s.liveStudioGen.copy(batchSeriesProgress = "পর্ব ${ep.episodeNumber}: $status"),
+                                    asyncTask = s.asyncTask.copy(statusText = "পর্ব ${ep.episodeNumber}: $status")
+                                )
+                            }
+                        }
+                    )
+                    val polishedScenes = StoryDirectorPresets.applyAutoPolishToScenes(
+                        scenes = result.scenes,
+                        cast = workingSeries.characters,
+                        autoWardrobe = opts.autoWardrobeEnabled,
+                        autoVoice = opts.autoVoiceMapEnabled,
+                        autoAmbience = opts.autoAmbienceSyncEnabled
+                    )
+                    val project = StudioProject(
+                        id = UUID.randomUUID().toString(),
+                        title = "${workingSeries.title} - পর্ব ${ep.episodeNumber}: ${ep.title}",
+                        mode = CreationMode.SERIES,
+                        visualMode = VisualMode.MODE_2D,
+                        style = workingSeries.visualStyle,
+                        language = "বাংলা",
+                        aspectRatio = AspectRatioOption.PORTRAIT,
+                        totalDurationSec = polishedScenes.sumOf { it.durationSec }.toInt().coerceAtLeast(15),
+                        prompt = ep.outline,
+                        seriesId = workingSeries.id,
+                        episodeNumber = ep.episodeNumber,
+                        summary = result.summary,
+                        bgMusicPreset = polishedScenes.firstOrNull()?.let { StoryDirectorPresets.autoAmbienceForScene(it).first } ?: BgMusicPreset.CALM,
+                        scenes = polishedScenes
+                    )
+                    repository.saveProject(project)
+                    syncProjectToCloudDebounced(project, immediate = false)
+                    val updatedEps = workingSeries.episodes.map {
+                        if (it.episodeNumber == ep.episodeNumber) {
+                            it.copy(continuitySummary = result.summary, linkedProjectId = project.id)
+                        } else it
+                    }
+                    workingSeries = workingSeries.copy(episodes = updatedEps)
+                    repository.saveSeries(workingSeries)
+                    syncSeriesToCloud(workingSeries)
+                    builtCount++
+                }
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(isBatchBuildingEpisodes = false, batchSeriesProgress = ""),
+                        asyncTask = AsyncTaskState(isRunning = false),
+                        infoMessage = "মোট $builtCount টি পর্বের স্ক্রিপ্ট ও দৃশ্য এক ক্লিকেই তৈরি হয়েছে!"
+                    )
+                }
+            } catch (e: CancellationException) {
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(isBatchBuildingEpisodes = false, batchSeriesProgress = ""),
+                        asyncTask = AsyncTaskState(isRunning = false)
+                    )
+                }
+                throw e
+            } catch (e: Exception) {
+                Log.e(TAG, "Batch episode build failed", e)
+                _uiState.update {
+                    it.copy(
+                        liveStudioGen = it.liveStudioGen.copy(isBatchBuildingEpisodes = false, batchSeriesProgress = ""),
+                        asyncTask = AsyncTaskState(isRunning = false),
+                        errorMessage = formatAiError("ব্যাচ পর্ব তৈরি ব্যর্থ ($builtCount তৈরি হয়েছে)", e)
+                    )
+                }
+            }
+        }
+    }
+
+    fun buildSeriesTrailerProject(series: DramaSeries) {
+        viewModelScope.launch {
+            val collectedScenes = mutableListOf<SceneSpec>()
+            for (ep in series.episodes.sortedBy { it.episodeNumber }) {
+                val linkedId = ep.linkedProjectId
+                if (!linkedId.isNullOrBlank()) {
+                    val proj = repository.getProject(linkedId)
+                    val highlight = proj?.scenes?.maxByOrNull {
+                        when (it.emotion) {
+                            com.example.data.model.EmotionType.EXCITED,
+                            com.example.data.model.EmotionType.TENSE,
+                            com.example.data.model.EmotionType.MYSTERY,
+                            com.example.data.model.EmotionType.ANGRY -> 3
+                            else -> 1
+                        }
+                    } ?: proj?.scenes?.firstOrNull()
+                    if (highlight != null) {
+                        collectedScenes.add(
+                            highlight.copy(
+                                id = UUID.randomUUID().toString(),
+                                title = "পর্ব ${ep.episodeNumber} ঝলক: ${ep.title}",
+                                durationSec = 3.5,
+                                cameraMove = com.example.data.model.CameraMove.ZOOM_IN,
+                                transition = com.example.data.model.TransitionType.ZOOM
+                            )
+                        )
+                    }
+                } else {
+                    collectedScenes.add(
+                        SceneSpec(
+                            id = UUID.randomUUID().toString(),
+                            order = ep.episodeNumber,
+                            title = "পর্ব ${ep.episodeNumber}: ${ep.title}",
+                            narration = ep.outline.take(120),
+                            dialogue = ep.outline.take(90),
+                            emotion = com.example.data.model.EmotionType.MYSTERY,
+                            durationSec = 3.5,
+                            cameraMove = com.example.data.model.CameraMove.ZOOM_IN,
+                            transition = com.example.data.model.TransitionType.ZOOM,
+                            sfxPreset = SfxPreset.SUSPENSE_BOOM,
+                            characters = series.characters.take(2).mapIndexed { i, ch ->
+                                ch.toSceneCharacter(action = CharacterAction.TALK).copy(
+                                    x = if (i == 0) 0.34f else 0.66f,
+                                    facingLeft = i == 1
+                                )
+                            }
+                        )
+                    )
+                }
+                if (collectedScenes.size >= 6) break
+            }
+            if (collectedScenes.isEmpty()) {
+                _uiState.update { it.copy(errorMessage = "ট্রেলার বানানোর জন্য অন্তত ১টি পর্ব থাকা প্রয়োজন।") }
+                return@launch
+            }
+            val ordered = collectedScenes.mapIndexed { idx, s -> s.copy(order = idx + 1) }
+            val trailer = StudioProject(
+                id = UUID.randomUUID().toString(),
+                title = "${series.title} — অফিশিয়াল টিজার/ট্রেলার",
+                mode = CreationMode.SERIES,
+                visualMode = VisualMode.MODE_2D,
+                style = series.visualStyle,
+                language = "বাংলা",
+                aspectRatio = AspectRatioOption.PORTRAIT,
+                totalDurationSec = ordered.sumOf { it.durationSec }.toInt().coerceAtLeast(10),
+                prompt = series.premise,
+                seriesId = series.id,
+                bgMusicPreset = BgMusicPreset.DRAMATIC,
+                bgMusicVolume = 0.28f,
+                summary = "${series.title} সিরিজের সেরা মুহূর্তগুলো নিয়ে তৈরি সংক্ষিপ্ত প্রোমো ট্রেলার।",
+                scenes = ordered
+            )
+            repository.saveProject(trailer)
+            syncProjectToCloudDebounced(trailer, immediate = true)
+            _uiState.update {
+                it.copy(
+                    activeProject = trailer,
+                    selectedSceneIndex = 0,
+                    infoMessage = "১৫-৩০ সেকেন্ডের টিজার/ট্রেলার প্রস্তুত! এখন এক্সপোর্ট করতে পারেন।"
+                )
+            }
+            navigateTo(StudioRoute.Editor)
+        }
+    }
+
     fun generateEpisodeScript(series: DramaSeries, episode: EpisodePlan) {
         activeJob?.cancel()
         activeJob = viewModelScope.launch {
@@ -1631,6 +2892,14 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         _uiState.update { s -> s.copy(asyncTask = s.asyncTask.copy(statusText = status)) }
                     }
                 )
+                val opts = _uiState.value.liveStudioGen
+                val polishedScenes = StoryDirectorPresets.applyAutoPolishToScenes(
+                    scenes = result.scenes,
+                    cast = series.characters,
+                    autoWardrobe = opts.autoWardrobeEnabled,
+                    autoVoice = opts.autoVoiceMapEnabled,
+                    autoAmbience = opts.autoAmbienceSyncEnabled
+                )
                 val project = StudioProject(
                     id = UUID.randomUUID().toString(),
                     title = "${series.title} - পর্ব ${episode.episodeNumber}: ${episode.title}",
@@ -1639,12 +2908,13 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     style = series.visualStyle,
                     language = "বাংলা",
                     aspectRatio = AspectRatioOption.PORTRAIT,
-                    totalDurationSec = result.scenes.sumOf { it.durationSec }.toInt().coerceAtLeast(15),
+                    totalDurationSec = polishedScenes.sumOf { it.durationSec }.toInt().coerceAtLeast(15),
                     prompt = episode.outline,
                     seriesId = series.id,
                     episodeNumber = episode.episodeNumber,
                     summary = result.summary,
-                    scenes = result.scenes
+                    bgMusicPreset = polishedScenes.firstOrNull()?.let { StoryDirectorPresets.autoAmbienceForScene(it).first } ?: BgMusicPreset.CALM,
+                    scenes = polishedScenes
                 )
                 repository.saveProject(project)
                 syncProjectToCloudDebounced(project, immediate = true)
@@ -3174,6 +4444,7 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     projectTitle = project.title,
                     summary = project.summary,
                     sceneLines = sceneLines,
+                    preferredModelId = _uiState.value.liveStudioGen.selectedAiModelId,
                     onStatus = { status ->
                         _uiState.update { s -> s.copy(asyncTask = s.asyncTask.copy(statusText = status)) }
                     }

@@ -2918,6 +2918,62 @@ fun EditorScreen(
                                         onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(softCelShading = !ch.softCelShading) else ch }) } },
                                         modifier = Modifier.testTag("toggle_soft_cel_shading")
                                     )
+                                    StudioChipOption(
+                                        label = "বৃষ্টির ভেজা ভাব",
+                                        selected = activeChar.wetLookEnabled,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(wetLookEnabled = !ch.wetLookEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_wet_look")
+                                    )
+                                    StudioChipOption(
+                                        label = "মিশ্র পাকা চুল",
+                                        selected = activeChar.saltPepperHairEnabled,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(saltPepperHairEnabled = !ch.saltPepperHairEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_salt_pepper_hair")
+                                    )
+                                    StudioChipOption(
+                                        label = "খোঁপায় বেলি ফুল",
+                                        selected = activeChar.hairFlowerEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(hairFlowerEnabled = !ch.hairFlowerEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_hair_flower")
+                                    )
+                                    StudioChipOption(
+                                        label = "চোখে আলোর ঝলক",
+                                        selected = activeChar.eyeCatchlightEnabled,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(eyeCatchlightEnabled = !ch.eyeCatchlightEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_eye_catchlight")
+                                    )
+                                    StudioChipOption(
+                                        label = "কাদা লাগানো পা",
+                                        selected = activeChar.mudFeetEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(mudFeetEnabled = !ch.mudFeetEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_mud_feet")
+                                    )
+                                    StudioChipOption(
+                                        label = "প্রবীণ ঝুঁকে হাঁটা",
+                                        selected = activeChar.elderStoopEnabled,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(elderStoopEnabled = !ch.elderStoopEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_elder_stoop")
+                                    )
+                                    StudioChipOption(
+                                        label = "পায়ের নরম ছায়া",
+                                        selected = activeChar.contactShadowEnabled,
+                                        accentColor = StudioSuccess,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(contactShadowEnabled = !ch.contactShadowEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_contact_shadow")
+                                    )
+                                    StudioChipOption(
+                                        label = "সময়ের আলোর ছোঁয়া",
+                                        selected = activeChar.timeOfDayTintEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(timeOfDayTintEnabled = !ch.timeOfDayTintEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_time_of_day_tint")
+                                    )
                                 }
 
                                 // Separate Beard/Mustache Color Chips

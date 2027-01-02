@@ -345,22 +345,39 @@ class AudioController(private val context: Context) {
 
     fun readAudioBytesAndMime(uriOrPath: String): Pair<ByteArray, String>? {
         return try {
-            val bytes = if (uriOrPath.startsWith("content://") || uriOrPath.startsWith("file://")) {
+            val maxBytes = com.example.core.ModelConfig.MAX_INLINE_AUDIO_BYTES
+            val inputStream = if (uriOrPath.startsWith("content://") || uriOrPath.startsWith("file://")) {
                 val uri = Uri.parse(uriOrPath)
-                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                context.contentResolver.openInputStream(uri)
             } else {
-                File(uriOrPath).takeIf { it.exists() }?.readBytes()
+                val f = File(uriOrPath)
+                if (f.exists()) f.inputStream() else null
             } ?: return null
 
-            val mime = when {
-                uriOrPath.endsWith(".wav", true) -> "audio/wav"
-                uriOrPath.endsWith(".mp3", true) -> "audio/mp3"
-                uriOrPath.endsWith(".m4a", true) -> "audio/mp4"
-                uriOrPath.startsWith("content://") ->
-                    context.contentResolver.getType(Uri.parse(uriOrPath)) ?: "audio/mp4"
-                else -> "audio/mp4"
+            val bytes = inputStream.use { stream ->
+                val out = java.io.ByteArrayOutputStream()
+                val buf = ByteArray(16 * 1024)
+                var total = 0
+                while (true) {
+                    val read = stream.read(buf)
+                    if (read <= 0) break
+                    total += read
+                    if (total > maxBytes) {
+                        throw IllegalArgumentException("অডিও ফাইল খুব বড়। অনুগ্রহ করে ১৮ MB-এর নিচে অডিও দিন।")
+                    }
+                    out.write(buf, 0, read)
+                }
+                out.toByteArray()
             }
+            if (bytes.isEmpty()) return null
+
+            val rawMime = if (uriOrPath.startsWith("content://")) {
+                context.contentResolver.getType(Uri.parse(uriOrPath))
+            } else null
+            val mime = normalizeAudioMimeType(rawMime, uriOrPath)
             bytes to mime
+        } catch (e: IllegalArgumentException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Failed reading audio bytes", e)
             null
@@ -789,5 +806,36 @@ class AudioController(private val context: Context) {
         }
         tts = null
         ttsReady = false
+    }
+
+    companion object {
+        fun normalizeAudioMimeType(rawMime: String?, uriOrPath: String): String {
+            val cleaned = rawMime?.trim()?.lowercase()?.substringBefore(';').orEmpty()
+            val byRaw = when (cleaned) {
+                "audio/mp3", "audio/mpeg", "audio/mpg", "audio/x-mpeg" -> "audio/mpeg"
+                "audio/mp4", "audio/m4a", "audio/x-m4a", "audio/mp4a-latm", "audio/aac", "audio/x-aac" ->
+                    if (cleaned.contains("aac")) "audio/aac" else "audio/mp4"
+                "audio/wav", "audio/x-wav", "audio/wave" -> "audio/wav"
+                "audio/ogg", "audio/opus", "application/ogg" -> "audio/ogg"
+                "audio/flac", "audio/x-flac" -> "audio/flac"
+                "audio/webm" -> "audio/webm"
+                "audio/3gpp", "audio/3gpp2", "audio/amr" -> cleaned
+                else -> if (cleaned.startsWith("audio/")) cleaned else ""
+            }
+            if (byRaw.isNotEmpty()) return byRaw
+
+            val lower = uriOrPath.lowercase().substringBefore('?')
+            return when {
+                lower.endsWith(".mp3") || lower.endsWith(".mpeg") -> "audio/mpeg"
+                lower.endsWith(".wav") -> "audio/wav"
+                lower.endsWith(".ogg") || lower.endsWith(".opus") -> "audio/ogg"
+                lower.endsWith(".flac") -> "audio/flac"
+                lower.endsWith(".aac") -> "audio/aac"
+                lower.endsWith(".webm") -> "audio/webm"
+                lower.endsWith(".3gp") || lower.endsWith(".3gpp") -> "audio/3gpp"
+                lower.endsWith(".amr") -> "audio/amr"
+                else -> "audio/mp4"
+            }
+        }
     }
 }

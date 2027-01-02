@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -47,6 +48,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -90,10 +92,17 @@ import com.example.data.model.EmotionType
 import com.example.data.model.SceneSpec
 import com.example.data.model.StudioStarterCast
 import com.example.data.model.VisualMode
+import com.example.core.BanglaDialect
+import com.example.core.ModelConfig
+import com.example.core.StoryAudienceMode
+import com.example.ui.components.AiTopicPromptGeneratorCard
 import com.example.ui.components.CharacterCastCard
+import com.example.ui.components.CharacterPhotoCastCard
+import com.example.ui.components.FreeAiModelSelectorRow
 import com.example.ui.components.GramBanglaBackgroundPanel
 import com.example.ui.components.LiveGenerationStatusPanel
 import com.example.ui.components.LiveStudioStagePreview
+import com.example.ui.components.StoryDirectorControlsCard
 import com.example.ui.components.StudioChipOption
 import com.example.ui.components.StudioPillBadge
 import com.example.ui.components.StudioPrimaryButton
@@ -124,6 +133,30 @@ fun CreateScreen(
     onToggleAppLanguage: () -> Unit = {},
     onGeneratePrompt: (String, String, String, Int, AspectRatioOption, VisualMode, BackgroundTheme, List<CharacterBibleEntry>, Boolean) -> Unit,
     onEnhancePrompt: (String, List<CharacterBibleEntry>, String, String, VisualMode, BackgroundTheme, (String) -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
+    onSelectAiModel: (String) -> Unit = {},
+    onGenerateStoryPromptFromTopic: (String, List<CharacterBibleEntry>, String, String, Int, VisualMode, BackgroundTheme, (String) -> Unit) -> Unit = { _, _, _, _, _, _, _, _ -> },
+    onGenerateSeriesConceptFromTopic: (String, String, Int, String, String, (String, String) -> Unit) -> Unit = { _, _, _, _, _, _ -> },
+    onGenerateStoryPromptFromAudio: (String?, String, String, (String) -> Unit) -> Unit = { _, _, _, _ -> },
+    onGenerateFullStoryFromAudio: (String?, String, String, Int, AspectRatioOption, VisualMode, BackgroundTheme, List<CharacterBibleEntry>, Boolean, (String) -> Unit) -> Unit = { _, _, _, _, _, _, _, _, _, _ -> },
+    onGenerateDramaSeriesFromAudio: (String?, String, Int, String, String, Boolean, (String, String) -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
+    onAddCharacterPhotos: (List<String>) -> Unit = {},
+    onUpdateCharacterPhotoMeta: (String, String, String) -> Unit = { _, _, _ -> },
+    onRemoveCharacterPhoto: (String) -> Unit = {},
+    onClearCharacterPhotos: () -> Unit = {},
+    onClearPhotoCastError: () -> Unit = {},
+    onGenerateStoryPromptFromPhotos: (String, String, String, String?, (String) -> Unit) -> Unit = { _, _, _, _, _ -> },
+    onGenerateFullStoryFromPhotos: (String, String, String, Int, AspectRatioOption, VisualMode, BackgroundTheme, List<CharacterBibleEntry>, Boolean, String?, (String) -> Unit) -> Unit = { _, _, _, _, _, _, _, _, _, _, _ -> },
+    onGenerateDramaSeriesFromPhotos: (String, String, Int, String, String, String?, (String, String) -> Unit) -> Unit = { _, _, _, _, _, _, _ -> },
+    onSelectDialect: (BanglaDialect) -> Unit = {},
+    onSelectAudienceMode: (StoryAudienceMode) -> Unit = {},
+    onToggleAutoWardrobe: (Boolean) -> Unit = {},
+    onToggleAutoVoiceMap: (Boolean) -> Unit = {},
+    onToggleAutoAmbienceSync: (Boolean) -> Unit = {},
+    onSaveCastToLibrary: (List<CharacterBibleEntry>) -> Unit = {},
+    onDeleteSavedCastEntry: (String) -> Unit = {},
+    onPickCustomBackgroundPhoto: (String) -> Unit = {},
+    onClearPromptGenError: () -> Unit = {},
+    onClearSeriesConceptError: () -> Unit = {},
     onGenerateAiBackground: (String, BackgroundTheme, AspectRatioOption) -> Unit = { _, _, _ -> },
     onClearAiBackground: () -> Unit = {},
     onPreviewSceneVoice: (SceneSpec) -> Unit = {},
@@ -159,8 +192,8 @@ fun CreateScreen(
     var selectedStreamSceneIdx by remember { mutableIntStateOf(0) }
     var customOffsets by remember { mutableStateOf<Map<String, Pair<Float, Float>>>(emptyMap()) }
 
-    val availableCharacters = remember(customCharacters) {
-        (customCharacters + StudioStarterCast.all).distinctBy { it.id }
+    val availableCharacters = remember(customCharacters, liveGenState.savedPhotoCast, liveGenState.photoDerivedCast) {
+        (liveGenState.photoDerivedCast + liveGenState.savedPhotoCast + customCharacters + StudioStarterCast.all).distinctBy { it.id }
     }
     val filteredCharacters = remember(availableCharacters, castCategory) {
         availableCharacters.filter { entry ->
@@ -188,6 +221,8 @@ fun CreateScreen(
         }
     }
 
+    var storyTopic by remember { mutableStateOf("") }
+    var seriesTopic by remember { mutableStateOf("") }
     var seriesTitle by remember { mutableStateOf("") }
     var seriesGenre by remember { mutableStateOf("রহস্য ও বন্ধুত্ব") }
     var seriesPremise by remember { mutableStateOf("") }
@@ -203,6 +238,30 @@ fun CreateScreen(
         ActivityResultContracts.GetContent()
     ) { uri ->
         if (uri != null) onPickAudio(uri.toString())
+    }
+    val customBgPhotoPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.PickVisualMedia()
+    ) { uri ->
+        if (uri != null) onPickCustomBackgroundPhoto(uri.toString())
+    }
+    val seriesAudioPicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.GetContent()
+    ) { uri ->
+        if (uri != null) {
+            val uriStr = uri.toString()
+            onPickAudio(uriStr)
+            onGenerateDramaSeriesFromAudio(
+                uriStr,
+                seriesGenre,
+                episodeCount,
+                style,
+                language,
+                true
+            ) { genTitle, genPremise ->
+                seriesTitle = genTitle
+                seriesPremise = genPremise
+            }
+        }
     }
 
     val stylePairs = listOf(
@@ -371,6 +430,30 @@ fun CreateScreen(
                         }
                     }
 
+                    OutlinedButton(
+                        onClick = {
+                            customBgPhotoPicker.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        enabled = !liveGenState.isStreaming,
+                        border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .heightIn(min = 48.dp)
+                            .testTag("custom_bg_photo_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.Wallpaper,
+                            contentDescription = tr("নিজের ব্যাকগ্রাউন্ড ছবি", "Custom background photo"),
+                            tint = StudioCyan,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(tr("ছবি BG", "Photo BG"), style = MaterialTheme.typography.labelMedium, color = StudioCyan)
+                    }
+
                     if (!liveGenState.studioBackgroundPath.isNullOrBlank()) {
                         OutlinedButton(
                             onClick = onClearAiBackground,
@@ -451,7 +534,159 @@ fun CreateScreen(
             }
         }
 
+        val photoCastCardContent: @Composable (Color, Boolean) -> Unit = { accent, initiallyOpen ->
+            val photoBusy = liveGenState.isAnalyzingCharacterPhotos ||
+                liveGenState.isGeneratingStoryPrompt ||
+                liveGenState.isGeneratingSeriesConcept ||
+                liveGenState.isStreaming
+            CharacterPhotoCastCard(
+                photos = liveGenState.characterPhotos,
+                hasAudioAttached = !recordedAudioPath.isNullOrBlank(),
+                audioDurationSec = recordedAudioDurationSec,
+                topicHint = if (mode == CreationMode.SERIES) seriesTopic else storyTopic,
+                onTopicHintChange = {
+                    if (mode == CreationMode.SERIES) seriesTopic = it else storyTopic = it
+                },
+                episodeCount = episodeCount,
+                selectedModelId = liveGenState.selectedAiModelId,
+                onSelectModel = onSelectAiModel,
+                isBusy = photoBusy,
+                statusText = liveGenState.photoCastStatus.ifBlank {
+                    liveGenState.seriesConceptStatus.ifBlank { liveGenState.promptGenStatus }
+                },
+                lastModelUsed = liveGenState.lastPhotoCastModelUsed,
+                errorText = liveGenState.photoCastError,
+                accentColor = accent,
+                initiallyExpanded = initiallyOpen,
+                onAddPhotos = onAddCharacterPhotos,
+                onUpdatePhotoMeta = onUpdateCharacterPhotoMeta,
+                onRemovePhoto = onRemoveCharacterPhoto,
+                onClearPhotos = onClearCharacterPhotos,
+                onPickAudio = onPickAudio,
+                onDismissError = onClearPhotoCastError,
+                onGenerateFullStory = {
+                    onGenerateFullStoryFromPhotos(
+                        storyTopic.ifBlank { prompt },
+                        style,
+                        language,
+                        durationSec,
+                        aspectRatio,
+                        visualMode,
+                        backgroundTheme,
+                        selectedCharacters,
+                        autoProduce,
+                        recordedAudioPath
+                    ) { generated ->
+                        prompt = generated
+                        mode = CreationMode.PROMPT
+                    }
+                },
+                onGenerateDramaSeries = {
+                    onGenerateDramaSeriesFromPhotos(
+                        (if (mode == CreationMode.SERIES) seriesTopic else storyTopic).ifBlank {
+                            seriesPremise.ifBlank { prompt }
+                        },
+                        seriesGenre,
+                        episodeCount,
+                        style,
+                        language,
+                        recordedAudioPath
+                    ) { genTitle, genPremise ->
+                        seriesTitle = genTitle
+                        seriesPremise = genPremise
+                    }
+                },
+                onGenerateStoryPromptOnly = {
+                    onGenerateStoryPromptFromPhotos(
+                        storyTopic.ifBlank { prompt },
+                        style,
+                        language,
+                        recordedAudioPath
+                    ) { generated ->
+                        prompt = generated
+                        mode = CreationMode.PROMPT
+                    }
+                }
+            )
+        }
+
+        val directorControlsCardContent: @Composable (Color) -> Unit = { accent ->
+            StoryDirectorControlsCard(
+                selectedDialect = liveGenState.selectedDialect,
+                selectedAudience = liveGenState.selectedAudienceMode,
+                autoWardrobeEnabled = liveGenState.autoWardrobeEnabled,
+                autoVoiceMapEnabled = liveGenState.autoVoiceMapEnabled,
+                autoAmbienceSyncEnabled = liveGenState.autoAmbienceSyncEnabled,
+                savedPhotoCast = liveGenState.savedPhotoCast,
+                photoDerivedCast = liveGenState.photoDerivedCast,
+                onSelectDialect = onSelectDialect,
+                onSelectAudience = onSelectAudienceMode,
+                onToggleAutoWardrobe = onToggleAutoWardrobe,
+                onToggleAutoVoiceMap = onToggleAutoVoiceMap,
+                onToggleAutoAmbienceSync = onToggleAutoAmbienceSync,
+                onSaveDerivedCast = { onSaveCastToLibrary(liveGenState.photoDerivedCast) },
+                onReuseSavedCharacter = { entry ->
+                    selectedCharacterIds = (selectedCharacterIds + entry.id).take(3).toSet()
+                },
+                onDeleteSavedCharacter = onDeleteSavedCastEntry,
+                accentColor = accent
+            )
+        }
+
         val promptControlsContent: @Composable () -> Unit = {
+            photoCastCardContent(StudioCyan, false)
+            directorControlsCardContent(StudioCyan)
+
+            AiTopicPromptGeneratorCard(
+                title = tr("AI দিয়ে টপিক → পুরো গল্প প্রম্পট", "AI Topic → Full Story Prompt"),
+                subtitle = tr("সংক্ষিপ্ত টপিক দিন, ৩টি ফ্রি মডেলে অটো-সুইচ করে গল্প লিখবে", "Give a short topic; auto-rotates 3 free AI models"),
+                topicValue = storyTopic,
+                onTopicChange = { storyTopic = it },
+                topicPlaceholder = tr("যেমন: গ্রামের চায়ের দোকানে বৃষ্টিমুখর সন্ধ্যায় মজার ঘটনা...", "e.g., A funny rainy evening at a village tea stall..."),
+                quickTopics = if (lang == com.example.core.AppLanguage.EN) {
+                    listOf(
+                        "Funny village tea stall evening",
+                        "School friends & lost tiffin mystery",
+                        "Grandpa's folk tale by the river",
+                        "Dhaka family getting ready for Eid"
+                    )
+                } else {
+                    listOf(
+                        "চায়ের দোকানের মজার ঘটনা",
+                        "স্কুল জীবনের বন্ধুত্ব ও টিফিন রহস্য",
+                        "গ্রামের রহস্যময় রাত ও টর্চলাইট",
+                        "ঈদের সকালে পরিবারের আনন্দ"
+                    )
+                },
+                selectedModelId = liveGenState.selectedAiModelId,
+                onSelectModel = onSelectAiModel,
+                buttonLabel = tr("টপিক থেকে পুরো গল্প প্রম্পট তৈরি", "Generate Full Story Prompt"),
+                generatingLabel = tr("গল্প প্রম্পট লেখা হচ্ছে...", "Writing story prompt..."),
+                isGenerating = liveGenState.isGeneratingStoryPrompt,
+                enabled = !liveGenState.isStreaming && !liveGenState.isEnhancingPrompt,
+                statusText = liveGenState.promptGenStatus,
+                lastModelUsed = liveGenState.lastPromptModelUsed,
+                errorText = liveGenState.promptGenError,
+                accentColor = StudioCyan,
+                initiallyExpanded = false,
+                topicInputTestTag = "story_topic_input",
+                generateButtonTestTag = "generate_story_prompt_button",
+                onGenerateClick = {
+                    onGenerateStoryPromptFromTopic(
+                        storyTopic.ifBlank { prompt },
+                        selectedCharacters,
+                        style,
+                        language,
+                        durationSec,
+                        visualMode,
+                        backgroundTheme
+                    ) { streamed ->
+                        prompt = streamed
+                    }
+                },
+                onDismissError = onClearPromptGenError
+            )
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -464,7 +699,7 @@ fun CreateScreen(
                             prompt = enhanced
                         }
                     },
-                    enabled = !liveGenState.isEnhancingPrompt && !liveGenState.isStreaming,
+                    enabled = !liveGenState.isEnhancingPrompt && !liveGenState.isGeneratingStoryPrompt && !liveGenState.isStreaming,
                     shape = RoundedCornerShape(999.dp),
                     color = StudioViolet.copy(alpha = 0.16f),
                     border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.55f)),
@@ -784,14 +1019,205 @@ fun CreateScreen(
                         }
                     }
 
-                    if (!recordedAudioPath.isNullOrBlank() && !isRecording) {
-                        StudioPillBadge(text = "${tr("অডিও প্রস্তুত", "Audio Ready")} • ${recordedAudioDurationSec.toInt()}s", color = StudioCyan)
-                        StudioPrimaryButton(
-                            text = tr("AI দিয়ে কথা ও মেজাজ বিশ্লেষণ করুন", "Analyze Speech & Mood with AI"),
-                            icon = Icons.Rounded.AutoAwesome,
-                            onClick = { onAnalyzeAudio(language) },
-                            modifier = Modifier.fillMaxWidth().testTag("analyze_audio_button")
+                    Text(
+                        text = tr(
+                            "সাপোর্টেড: MP3, WAV, M4A, OGG, AAC, FLAC, WebM (সর্বোচ্চ ১৮ MB)",
+                            "Supported: MP3, WAV, M4A, OGG, AAC, FLAC, WebM (max 18 MB)"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center
+                    )
+
+                    FreeAiModelSelectorRow(
+                        selectedModelId = liveGenState.selectedAiModelId,
+                        onSelectModel = onSelectAiModel,
+                        accentColor = StudioAmber,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    val audioAiBusy = liveGenState.isGeneratingStoryPrompt ||
+                        liveGenState.isGeneratingSeriesConcept ||
+                        liveGenState.isStreaming
+                    val activeAudioStatus = liveGenState.seriesConceptStatus.ifBlank { liveGenState.promptGenStatus }
+                    val lastAudioModel = liveGenState.lastPromptModelUsed.ifBlank { liveGenState.seriesConceptModelUsed }
+
+                    if (audioAiBusy && activeAudioStatus.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.dp,
+                                color = StudioAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                text = activeAudioStatus,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = StudioAmber
+                            )
+                        }
+                    }
+
+                    if (lastAudioModel.isNotBlank() && !audioAiBusy) {
+                        StudioPillBadge(
+                            text = "${tr("ব্যবহৃত মডেল", "Model")}: ${ModelConfig.displayNameForModel(lastAudioModel)}",
+                            color = StudioSuccess
                         )
+                    }
+
+                    val audioErrorText = liveGenState.promptGenError ?: liveGenState.seriesConceptError
+                    if (!audioErrorText.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(12.dp),
+                            color = StudioError.copy(alpha = 0.14f),
+                            border = BorderStroke(1.dp, StudioError.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(start = 12.dp, top = 4.dp, bottom = 4.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = audioErrorText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = StudioError,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        onClearPromptGenError()
+                                        onClearSeriesConceptError()
+                                    }
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Close,
+                                        contentDescription = tr("ত্রুটি বার্তা বন্ধ করুন", "Dismiss error"),
+                                        tint = StudioError,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    if (!recordedAudioPath.isNullOrBlank() && !isRecording) {
+                        StudioPillBadge(
+                            text = "${tr("অডিও প্রস্তুত", "Audio Ready")} • ${recordedAudioDurationSec.toInt()}s",
+                            color = StudioCyan
+                        )
+
+                        StudioPrimaryButton(
+                            text = tr(
+                                "অডিও থেকে পুরো গল্প ও স্টোরিবোর্ড",
+                                "Audio → Full Story & Storyboard"
+                            ),
+                            icon = Icons.Rounded.AutoAwesome,
+                            enabled = !audioAiBusy,
+                            onClick = {
+                                onGenerateFullStoryFromAudio(
+                                    recordedAudioPath,
+                                    style,
+                                    language,
+                                    durationSec,
+                                    aspectRatio,
+                                    visualMode,
+                                    backgroundTheme,
+                                    selectedCharacters,
+                                    autoProduce
+                                ) { generatedPrompt ->
+                                    prompt = generatedPrompt
+                                    mode = CreationMode.PROMPT
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("audio_to_full_story_button")
+                        )
+
+                        Button(
+                            onClick = {
+                                onGenerateDramaSeriesFromAudio(
+                                    recordedAudioPath,
+                                    seriesGenre,
+                                    episodeCount,
+                                    style,
+                                    language,
+                                    true
+                                ) { genTitle, genPremise ->
+                                    seriesTitle = genTitle
+                                    seriesPremise = genPremise
+                                }
+                            },
+                            enabled = !audioAiBusy,
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = StudioViolet,
+                                contentColor = Color.White
+                            ),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("audio_to_drama_series_button")
+                        ) {
+                            Icon(Icons.Rounded.MovieCreation, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = tr(
+                                    "অডিও থেকে ড্রামা সিরিজ তৈরি ($episodeCount পর্ব)",
+                                    "Audio → Drama Series ($episodeCount eps)"
+                                ),
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                onGenerateStoryPromptFromAudio(
+                                    recordedAudioPath,
+                                    style,
+                                    language
+                                ) { generatedPrompt ->
+                                    prompt = generatedPrompt
+                                    mode = CreationMode.PROMPT
+                                }
+                            },
+                            enabled = !audioAiBusy,
+                            border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("audio_to_prompt_button")
+                        ) {
+                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioCyan, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = tr("অডিও থেকে স্টোরি প্রম্পট বের করুন", "Extract Story Prompt from Audio"),
+                                color = StudioCyan
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { onAnalyzeAudio(language) },
+                            enabled = !audioAiBusy,
+                            border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 48.dp)
+                                .testTag("analyze_audio_button")
+                        ) {
+                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = tr("সময়সহ অংশ বিশ্লেষণ (Lip-Sync)", "Analyze Timed Segments (Lip-Sync)"),
+                                color = StudioAmber
+                            )
+                        }
                     }
                 }
             }
@@ -832,9 +1258,109 @@ fun CreateScreen(
                     modifier = Modifier.fillMaxWidth().testTag("build_synced_scenes_button")
                 )
             }
+            photoCastCardContent(StudioAmber, false)
         }
 
         val seriesControlsContent: @Composable () -> Unit = {
+            photoCastCardContent(StudioViolet, true)
+            directorControlsCardContent(StudioViolet)
+
+            AiTopicPromptGeneratorCard(
+                title = tr("AI দিয়ে টপিক → ড্রামা সিরিজ প্রম্পট", "AI Topic → Drama Series Prompt"),
+                subtitle = tr("সিরিজের নাম ও সব পর্বের মূল গল্প তৈরি হবে (৩টি ফ্রি মডেল)", "Auto-fills title & multi-episode premise (3 free models)"),
+                topicValue = seriesTopic,
+                onTopicChange = { seriesTopic = it },
+                topicPlaceholder = tr("যেমন: পুরনো ঢাকার হারানো চিঠির রহস্য নিয়ে ৪ পর্বের নাটক...", "e.g., A 4-episode mystery about lost letters in Old Dhaka..."),
+                quickTopics = if (lang == com.example.core.AppLanguage.EN) {
+                    listOf(
+                        "Lost letters mystery in Old Dhaka",
+                        "Village brothers reuniting in the city",
+                        "Funny hostel roommates before exams",
+                        "Riverside night ferry secret"
+                    )
+                } else {
+                    listOf(
+                        "পুরনো ঢাকার হারানো চিঠির রহস্য",
+                        "গ্রাম ও শহরের দুই ভাইয়ের পরিবারিক গল্প",
+                        "কলেজ হোস্টেলের মজার বন্ধুত্ব",
+                        "নদীর ঘাটের রহস্যময় রাতের নৌকা"
+                    )
+                },
+                selectedModelId = liveGenState.selectedAiModelId,
+                onSelectModel = onSelectAiModel,
+                buttonLabel = tr("টপিক থেকে সিরিজের গল্প তৈরি করুন", "Generate Series Story Prompt"),
+                generatingLabel = tr("সিরিজের প্রম্পট তৈরি হচ্ছে...", "Generating series prompt..."),
+                isGenerating = liveGenState.isGeneratingSeriesConcept,
+                enabled = !liveGenState.isStreaming,
+                statusText = liveGenState.seriesConceptStatus,
+                lastModelUsed = liveGenState.seriesConceptModelUsed,
+                errorText = liveGenState.seriesConceptError,
+                accentColor = StudioViolet,
+                initiallyExpanded = true,
+                topicInputTestTag = "series_topic_input",
+                generateButtonTestTag = "generate_series_concept_button",
+                onGenerateClick = {
+                    onGenerateSeriesConceptFromTopic(
+                        seriesTopic.ifBlank { seriesPremise.ifBlank { seriesTitle } },
+                        seriesGenre,
+                        episodeCount,
+                        style,
+                        language
+                    ) { genTitle, genPremise ->
+                        seriesTitle = genTitle
+                        seriesPremise = genPremise
+                    }
+                },
+                onDismissError = onClearSeriesConceptError
+            )
+
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = StudioViolet.copy(alpha = 0.10f),
+                border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.35f)),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { seriesAudioPicker.launch("audio/*") },
+                        enabled = !liveGenState.isGeneratingSeriesConcept && !liveGenState.isStreaming,
+                        border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.65f)),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 48.dp)
+                            .testTag("series_from_audio_button")
+                    ) {
+                        Icon(
+                            Icons.Rounded.AudioFile,
+                            contentDescription = null,
+                            tint = StudioViolet,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = tr(
+                                "যেকোনো অডিও ফাইল থেকে ড্রামা সিরিজ বানান",
+                                "Create Drama Series from Any Audio File"
+                            ),
+                            color = StudioViolet,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Text(
+                        text = tr(
+                            "MP3, WAV, M4A, OGG, AAC, FLAC, WebM (সর্বোচ্চ ১৮ MB) • ৩টি ফ্রি মডেল",
+                            "MP3, WAV, M4A, OGG, AAC, FLAC, WebM (max 18 MB) • 3 free models"
+                        ),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
             Text(tr("ড্রামা সিরিজের নাম", "Drama Series Title"), style = MaterialTheme.typography.titleMedium)
             OutlinedTextField(
                 value = seriesTitle,

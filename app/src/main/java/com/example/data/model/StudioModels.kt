@@ -223,7 +223,14 @@ enum class CharacterAction(val id: String, val labelBn: String) {
     CLAP("clap", "তালি দেওয়া"),
     SHY_LAUGH("shy_laugh", "মুখ ঢেকে হাসা"),
     STRETCH_YAWN("stretch_yawn", "আড়মোড়া / হাই তোলা"),
-    SHIVER("shiver", "ভয়ে বা শীতে কাঁপা");
+    SHIVER("shiver", "ভয়ে বা শীতে কাঁপা"),
+    PASS_ITEM("pass_item", "জিনিস দেওয়া-নেওয়া"),
+    TOUCH_FEET_SALAM("touch_feet_salam", "পা ছুঁয়ে সালাম"),
+    COOKING_STIR("cooking_stir", "রান্না / হাঁড়ি নাড়া"),
+    READ_HOLD("read_hold", "বই / কাগজ পড়া"),
+    CARRY_HIP_POT("carry_hip_pot", "কাঁখে কলসি"),
+    WRAP_SHAWL_SIT("wrap_shawl_sit", "চাদর গায়ে বসা"),
+    HOLD_BABY("hold_baby", "কোলে শিশু");
 
     companion object {
         fun fromId(id: String): CharacterAction =
@@ -252,7 +259,14 @@ enum class ClothingStyle(val id: String, val labelBn: String) {
     GARMENT_WORKER("garment_worker", "গার্মেন্টস কর্মী"),
     SPORTS_JERSEY("sports_jersey", "খেলার জার্সি"),
     WINTER_SHAWL("winter_shawl", "শীতের চাদর/শাল"),
-    BRIDAL_LEHENGA("bridal_lehenga", "বর/কনের সাজ");
+    BRIDAL_LEHENGA("bridal_lehenga", "বর/কনের সাজ"),
+    TRAFFIC_POLICE("traffic_police", "ট্রাফিক পুলিশ"),
+    ANSAR_CHOWKIDAR("ansar_chowkidar", "আনসার / গ্রাম পুলিশ"),
+    RICKSHAW_MAJHI("rickshaw_majhi", "রিকশাচালক / মাঝি"),
+    FARMER_FOLDED_LUNGI("farmer_folded_lungi", "কৃষকের ভাঁজ লুঙ্গি"),
+    CONSTRUCTION_WORKER("construction_worker", "নির্মাণ শ্রমিক"),
+    JAMDANI_SAREE("jamdani_saree", "জামদানি / তাঁত শাড়ি"),
+    BRIDAL_BENARASI("bridal_benarasi", "বেনারসি কনে সাজ");
 
     companion object {
         fun fromId(id: String): ClothingStyle =
@@ -411,7 +425,16 @@ enum class HeldProp(val id: String, val labelBn: String, val labelEn: String) {
     LETTER("letter", "চিঠি / খাম", "Letter"),
     WATER_BOTTLE("water_bottle", "পানির বোতল", "Water Bottle"),
     CRUTCH("crutch", "ক্র্যাচ", "Crutch"),
-    HEAD_BASKET("head_basket", "মাথায় ঝুড়ি", "Head Basket");
+    HEAD_BASKET("head_basket", "মাথায় ঝুড়ি", "Head Basket"),
+    HURRICANE_LAMP("hurricane_lamp", "হারিকেন / কুপি বাতি", "Hurricane Lamp"),
+    EKTARA("ektara", "একতারা / দোতারা", "Ektara"),
+    FISH_VEGGIES("fish_veggies", "মাছ ও সবজি", "Fish & Veggies"),
+    FOOD_PLATE("food_plate", "খাবারের থালা", "Food Plate"),
+    CLAY_TEA_CUP("clay_tea_cup", "মাটির ভাঁড়ের চা", "Clay Tea Cup"),
+    BUCKET_MUG("bucket_mug", "বালতি ও মগ", "Bucket & Mug"),
+    TEA_FLASK("tea_flask", "চায়ের ফ্লাস্ক", "Tea Flask"),
+    NOTEBOOK_PEN("notebook_pen", "নোটবুক ও কলম", "Notebook & Pen"),
+    OFFICE_FILE("office_file", "অফিসের ফাইল", "Office File");
 
     companion object {
         fun fromId(id: String?): HeldProp =
@@ -837,7 +860,15 @@ data class SceneCharacter(
     val bandageEnabled: Boolean = false,
     val redNoseEnabled: Boolean = false,
     val facialHairColorHex: String = "",
-    val softCelShading: Boolean = true
+    val softCelShading: Boolean = true,
+    val wetLookEnabled: Boolean = false,
+    val saltPepperHairEnabled: Boolean = false,
+    val hairFlowerEnabled: Boolean = false,
+    val eyeCatchlightEnabled: Boolean = true,
+    val mudFeetEnabled: Boolean = false,
+    val elderStoopEnabled: Boolean = false,
+    val contactShadowEnabled: Boolean = true,
+    val timeOfDayTintEnabled: Boolean = true
 )
 
 data class SceneSpec(
@@ -1300,6 +1331,14 @@ object StudioJsonCodec {
                                 put("facialHairColorHex", safeHex(ch.facialHairColorHex, ch.hairColorHex))
                             }
                             put("softCelShading", ch.softCelShading)
+                            put("wetLookEnabled", ch.wetLookEnabled)
+                            put("saltPepperHairEnabled", ch.saltPepperHairEnabled)
+                            put("hairFlowerEnabled", ch.hairFlowerEnabled)
+                            put("eyeCatchlightEnabled", ch.eyeCatchlightEnabled)
+                            put("mudFeetEnabled", ch.mudFeetEnabled)
+                            put("elderStoopEnabled", ch.elderStoopEnabled)
+                            put("contactShadowEnabled", ch.contactShadowEnabled)
+                            put("timeOfDayTintEnabled", ch.timeOfDayTintEnabled)
                         }
                     )
                 }
@@ -1382,7 +1421,15 @@ object StudioJsonCodec {
                         bandageEnabled = co.optBoolean("bandageEnabled", false),
                         redNoseEnabled = co.optBoolean("redNoseEnabled", false),
                         facialHairColorHex = co.optString("facialHairColorHex", "").takeIf { it.isNotBlank() }?.let { safeHex(it, "#1E1B4B") } ?: "",
-                        softCelShading = co.optBoolean("softCelShading", true)
+                        softCelShading = co.optBoolean("softCelShading", true),
+                        wetLookEnabled = co.optBoolean("wetLookEnabled", false),
+                        saltPepperHairEnabled = co.optBoolean("saltPepperHairEnabled", false),
+                        hairFlowerEnabled = co.optBoolean("hairFlowerEnabled", false),
+                        eyeCatchlightEnabled = co.optBoolean("eyeCatchlightEnabled", true),
+                        mudFeetEnabled = co.optBoolean("mudFeetEnabled", false),
+                        elderStoopEnabled = co.optBoolean("elderStoopEnabled", false),
+                        contactShadowEnabled = co.optBoolean("contactShadowEnabled", true),
+                        timeOfDayTintEnabled = co.optBoolean("timeOfDayTintEnabled", true)
                     )
                 )
             }

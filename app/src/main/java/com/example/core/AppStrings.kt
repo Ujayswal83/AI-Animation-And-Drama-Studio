@@ -138,6 +138,13 @@ fun CharacterAction.localizedLabel(lang: AppLanguage): String = if (lang == AppL
     CharacterAction.SHY_LAUGH -> "Shy Laugh"
     CharacterAction.STRETCH_YAWN -> "Stretch / Yawn"
     CharacterAction.SHIVER -> "Shiver"
+    CharacterAction.PASS_ITEM -> "Pass Item"
+    CharacterAction.TOUCH_FEET_SALAM -> "Touch Feet Salam"
+    CharacterAction.COOKING_STIR -> "Cooking / Stir"
+    CharacterAction.READ_HOLD -> "Read Book / Paper"
+    CharacterAction.CARRY_HIP_POT -> "Carry Hip Pot"
+    CharacterAction.WRAP_SHAWL_SIT -> "Wrap Shawl & Sit"
+    CharacterAction.HOLD_BABY -> "Hold Baby"
 }
 
 fun EmotionType.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {

@@ -386,7 +386,8 @@ object SceneRenderer2D {
                 listenerNodEnabled = scene.listenerNodEnabled,
                 breezeMotionEnabled = scene.breezeMotionEnabled,
                 speakerX = activeSpeakerX,
-                isActiveSpeaker = isSpeaker
+                isActiveSpeaker = isSpeaker,
+                timeOfDay = scene.timeOfDay
             )
             canvas.restore()
         }
@@ -2229,7 +2230,8 @@ object SceneRenderer2D {
         listenerNodEnabled: Boolean = true,
         breezeMotionEnabled: Boolean = true,
         speakerX: Float? = null,
-        isActiveSpeaker: Boolean = true
+        isActiveSpeaker: Boolean = true,
+        timeOfDay: TimeOfDay = TimeOfDay.AUTO
     ) {
         val baseSize = (explicitBaseSize ?: (minOf(w, h) * 0.16f * c.scale)) * c.heightScale.coerceIn(0.78f, 1.22f)
         val phase = timeSec * 3.8f + index * 1.7f
@@ -2245,7 +2247,8 @@ object SceneRenderer2D {
             CharacterAction.JUMP -> -abs(sin(phase * 1.3f)) * baseSize * 0.38f
             CharacterAction.RUN -> -abs(sin(phase * 2.7f)) * baseSize * 0.22f
             CharacterAction.WALK -> -abs(sin(phase * 1.5f)) * baseSize * 0.12f
-            CharacterAction.SIT_TALK -> baseSize * 0.19f + if (autoMicroMotion) sin(phase * 1.6f) * baseSize * 0.025f else 0f
+            CharacterAction.SIT_TALK, CharacterAction.WRAP_SHAWL_SIT -> baseSize * 0.19f + if (autoMicroMotion) sin(phase * 1.6f) * baseSize * 0.025f else 0f
+            CharacterAction.TOUCH_FEET_SALAM -> baseSize * 0.22f
             CharacterAction.SURPRISED -> -abs(sin(phase * 2.2f)) * baseSize * 0.18f
             CharacterAction.CRY -> baseSize * 0.06f + sin(phase * 3.8f) * baseSize * 0.025f
             CharacterAction.ANGRY_GESTURE -> -abs(sin(phase * 3.4f)) * baseSize * 0.07f
@@ -2263,15 +2266,26 @@ object SceneRenderer2D {
         val skinColor = parseHex(c.skinToneHex, Color.parseColor("#FDE68A"))
         val hairColor = parseHex(c.hairColorHex, Color.parseColor("#1E1B4B"))
 
-        // Ground shadow
-        paint.color = Color.argb(95, 0, 0, 0)
-        canvas.drawOval(
-            cx - baseSize * 0.55f,
-            baseY + baseSize * 0.62f,
-            cx + baseSize * 0.55f,
-            baseY + baseSize * 0.78f,
-            paint
-        )
+        // Layered soft contact shadow under feet
+        if (c.contactShadowEnabled) {
+            paint.style = Paint.Style.FILL
+            paint.color = Color.argb(46, 0, 0, 0)
+            canvas.drawOval(
+                cx - baseSize * 0.68f,
+                baseY + baseSize * 0.59f,
+                cx + baseSize * 0.68f,
+                baseY + baseSize * 0.81f,
+                paint
+            )
+            paint.color = Color.argb(95, 0, 0, 0)
+            canvas.drawOval(
+                cx - baseSize * 0.48f,
+                baseY + baseSize * 0.63f,
+                cx + baseSize * 0.48f,
+                baseY + baseSize * 0.76f,
+                paint
+            )
+        }
 
         canvas.save()
         canvas.translate(cx, cy)
@@ -2435,12 +2449,21 @@ object SceneRenderer2D {
                             canvas.drawRoundRect(fx - shW * 0.92f, fy + shH * 0.45f, fx + shW * 1.05f, fy + shH * 0.92f, 4f, 4f, paint)
                         }
                     }
+                    // Mud specks on lower ankles/feet for farmer/monsoon realism
+                    if (c.mudFeetEnabled) {
+                        paint.color = Color.argb(195, 101, 67, 33)
+                        canvas.drawOval(fx - shW * 0.85f, fy - shH * 0.55f, fx + shW * 0.85f, fy + shH * 0.25f, paint)
+                        canvas.drawCircle(fx - shW * 0.35f, fy - shH * 0.95f, (baseSize * 0.022f).coerceAtLeast(1.8f), paint)
+                        canvas.drawCircle(fx + shW * 0.32f, fy - shH * 0.72f, (baseSize * 0.018f).coerceAtLeast(1.5f), paint)
+                    }
                 }
 
-                // Upper body pivot at hip center so torso leans cleanly
+                // Upper body pivot at hip center so torso leans cleanly (with optional elder stoop or bow)
+                val stoopExtra = (if (c.elderStoopEnabled) 10f else 0f) +
+                    if (c.action == CharacterAction.TOUCH_FEET_SALAM) 32f else 0f
                 canvas.save()
                 canvas.translate(0f, hipY)
-                canvas.rotate(rig.torsoLean)
+                canvas.rotate(rig.torsoLean + stoopExtra)
                 canvas.translate(0f, -hipY)
 
                 val listenerNodDeg = if (listenerNodEnabled && !isActiveSpeaker && speakerX != null) {
@@ -2552,12 +2575,23 @@ object SceneRenderer2D {
                     CharacterAction.SHY_LAUGH -> 124f - sin(phase * 5.0f) * 4f
                     CharacterAction.STRETCH_YAWN -> -152f + sin(phase * 1.5f) * 6f
                     CharacterAction.SHIVER -> 22f + sin(phase * 16.0f) * 6f
+                    CharacterAction.PASS_ITEM -> -86f + sin(phase * 1.8f) * 6f
+                    CharacterAction.TOUCH_FEET_SALAM -> 48f
+                    CharacterAction.COOKING_STIR -> 74f + sin(phase * 4.5f) * 20f
+                    CharacterAction.READ_HOLD -> 96f
+                    CharacterAction.CARRY_HIP_POT -> -34f + sin(phase * 1.5f) * 5f
+                    CharacterAction.WRAP_SHAWL_SIT -> 64f
+                    CharacterAction.HOLD_BABY -> 78f + sin(phase * 1.4f) * 5f
                     else -> 0f
                 }
                 val armColor = when (c.clothingStyle) {
-                    ClothingStyle.SAREE, ClothingStyle.BRIDAL_LEHENGA -> skinColor
+                    ClothingStyle.SAREE, ClothingStyle.BRIDAL_LEHENGA, ClothingStyle.JAMDANI_SAREE, ClothingStyle.BRIDAL_BENARASI -> skinColor
+                    ClothingStyle.RICKSHAW_MAJHI -> skinColor
                     ClothingStyle.DOCTOR_APRON, ClothingStyle.NURSE_UNIFORM -> Color.parseColor("#F8FAFC")
                     ClothingStyle.POLICE_UNIFORM -> Color.parseColor("#3B82F6")
+                    ClothingStyle.TRAFFIC_POLICE -> Color.parseColor("#60A5FA")
+                    ClothingStyle.ANSAR_CHOWKIDAR -> Color.parseColor("#4D7C0F")
+                    ClothingStyle.CONSTRUCTION_WORKER -> Color.parseColor("#1D4ED8")
                     ClothingStyle.FIRE_FIGHTER -> Color.parseColor("#DC2626")
                     ClothingStyle.LAWYER_COAT -> Color.parseColor("#111827")
                     ClothingStyle.SCHOOL, ClothingStyle.COLLEGE_STUDENT -> Color.WHITE
@@ -2579,6 +2613,10 @@ object SceneRenderer2D {
                     CharacterAction.SHY_LAUGH -> -124f + sin(phase * 5.0f) * 4f
                     CharacterAction.STRETCH_YAWN -> 152f - sin(phase * 1.5f) * 6f
                     CharacterAction.SHIVER -> -22f - sin(phase * 16.0f) * 6f
+                    CharacterAction.READ_HOLD -> -96f
+                    CharacterAction.CARRY_HIP_POT -> -52f
+                    CharacterAction.WRAP_SHAWL_SIT -> -64f
+                    CharacterAction.HOLD_BABY -> -78f - sin(phase * 1.4f) * 5f
                     else -> 0f
                 }
                 val lShAng = (rig.leftShoulder + lLiftDeg) * deg
@@ -2661,13 +2699,43 @@ object SceneRenderer2D {
                     canvas.drawCircle(lHdX, lHdY - baseSize * 0.06f, baseSize * 0.030f, paint)
                 }
 
-                // Held Character Prop in Right Hand (tea cup, phone, book, umbrella, walking stick, etc.)
-                if (c.action == CharacterAction.PHONE_CALL) {
-                    drawHeldProp2D(canvas, rHdX, rHdY, baseSize, HeldProp.MOBILE_PHONE, paint)
-                } else if (c.action == CharacterAction.SIP_TEA) {
-                    drawHeldProp2D(canvas, rHdX, rHdY, baseSize, HeldProp.TEA_CUP, paint)
-                } else if (c.heldProp != HeldProp.NONE && c.heldProp != HeldProp.HEAD_BASKET) {
-                    drawHeldProp2D(canvas, rHdX, rHdY, baseSize, c.heldProp, paint)
+                // Action-bound props (Phone, Tea, Reading, Hip Pot, Baby Bundle, Cooking Spoon)
+                when (c.action) {
+                    CharacterAction.PHONE_CALL -> drawHeldProp2D(canvas, rHdX, rHdY, baseSize, HeldProp.MOBILE_PHONE, paint)
+                    CharacterAction.SIP_TEA -> drawHeldProp2D(canvas, rHdX, rHdY, baseSize, HeldProp.TEA_CUP, paint)
+                    CharacterAction.READ_HOLD -> drawHeldProp2D(canvas, (lHdX + rHdX) * 0.5f, (lHdY + rHdY) * 0.5f, baseSize * 1.05f, HeldProp.BOOK, paint)
+                    CharacterAction.CARRY_HIP_POT -> drawHeldProp2D(canvas, -baseSize * 0.42f * sw, baseSize * 0.34f, baseSize * 1.15f, HeldProp.CLAY_POT, paint)
+                    CharacterAction.COOKING_STIR -> {
+                        val spoonX = rHdX + sin(phase * 4.5f) * baseSize * 0.06f
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = (baseSize * 0.026f).coerceAtLeast(2.2f)
+                        paint.color = Color.parseColor("#92400E")
+                        canvas.drawLine(rHdX, rHdY, spoonX, rHdY + baseSize * 0.24f, paint)
+                        paint.style = Paint.Style.FILL
+                        canvas.drawOval(spoonX - baseSize * 0.055f, rHdY + baseSize * 0.21f, spoonX + baseSize * 0.055f, rHdY + baseSize * 0.28f, paint)
+                        // Subtle cooking steam puff
+                        for (si in 0..1) {
+                            val st = (timeSec * 0.8f + si * 0.5f) % 1f
+                            paint.color = Color.argb(((1f - st) * 115).toInt().coerceIn(0, 255), 248, 250, 252)
+                            canvas.drawCircle(spoonX, rHdY + baseSize * (0.14f - st * 0.26f), baseSize * (0.03f + st * 0.04f), paint)
+                        }
+                    }
+                    CharacterAction.HOLD_BABY -> {
+                        val bx = (lHdX + rHdX) * 0.5f
+                        val by = (lHdY + rHdY) * 0.5f - baseSize * 0.04f
+                        paint.style = Paint.Style.FILL
+                        paint.color = Color.parseColor("#FDE68A")
+                        canvas.drawRoundRect(bx - baseSize * 0.24f, by - baseSize * 0.11f, bx + baseSize * 0.24f, by + baseSize * 0.12f, baseSize * 0.11f, baseSize * 0.11f, paint)
+                        paint.color = Color.parseColor("#FCA5A5")
+                        canvas.drawOval(bx - baseSize * 0.14f, by - baseSize * 0.10f, bx + baseSize * 0.14f, by + baseSize * 0.11f, paint)
+                        paint.color = skinColor
+                        canvas.drawCircle(bx - baseSize * 0.14f, by - baseSize * 0.02f, baseSize * 0.095f, paint)
+                        paint.color = Color.parseColor("#1E1B4B")
+                        canvas.drawCircle(bx - baseSize * 0.17f, by - baseSize * 0.03f, baseSize * 0.015f, paint)
+                    }
+                    else -> if (c.heldProp != HeldProp.NONE && c.heldProp != HeldProp.HEAD_BASKET) {
+                        drawHeldProp2D(canvas, rHdX, rHdY, baseSize, c.heldProp, paint)
+                    }
                 }
 
                 // Scarf accessory around neck
@@ -2736,7 +2804,48 @@ object SceneRenderer2D {
                     paint.color = Color.argb(38, 67, 20, 7)
                     canvas.drawArc(-headRx, headCy - headRy, headRx, headCy + headRy, -15f, 130f, false, paint)
                 }
+                // Subtle time-of-day lighting tint on face & skin
+                if (c.timeOfDayTintEnabled && timeOfDay != TimeOfDay.AUTO) {
+                    val tintCol = timeOfDayCharacterTint(timeOfDay)
+                    if (Color.alpha(tintCol) > 0) {
+                        paint.color = tintCol
+                        canvas.drawOval(-headRx, headCy - headRy, headRx, headCy + headRy, paint)
+                    }
+                }
                 drawHairStyle(canvas, baseSize, c.hairStyle, hairColor, secondary, paint)
+                // Salt-and-pepper temple gray streaks
+                if (c.saltPepperHairEnabled && c.hairStyle != HairStyle.BALD) {
+                    paint.color = Color.argb(200, 226, 232, 240)
+                    canvas.drawOval(-headRx * 0.98f, headCy - headRy * 0.25f, -headRx * 0.68f, headCy + headRy * 0.14f, paint)
+                    canvas.drawOval(headRx * 0.68f, headCy - headRy * 0.25f, headRx * 0.98f, headCy + headRy * 0.14f, paint)
+                }
+                // Traditional Beli / Gajra flower garland tucked in hair/bun
+                if (c.hairFlowerEnabled) {
+                    val fy = headCy - headRy * 0.62f
+                    listOf(-0.20f, -0.06f, 0.08f, 0.22f).forEachIndexed { fi, fxFrac ->
+                        paint.color = if (fi % 2 == 0) Color.WHITE else Color.parseColor("#FEF3C7")
+                        canvas.drawCircle(headRx * fxFrac + headRx * 0.42f, fy + fi * baseSize * 0.022f, (baseSize * 0.044f).coerceAtLeast(3.5f), paint)
+                    }
+                }
+                // Wet look rain sheen & dripping beads on forehead/hair
+                if (c.wetLookEnabled) {
+                    paint.color = Color.argb(95, 186, 230, 253)
+                    canvas.drawOval(-headRx * 0.58f, headCy - headRy * 0.85f, headRx * 0.45f, headCy - headRy * 0.50f, paint)
+                    for (wi in 0..2) {
+                        val wt = (timeSec * 1.6f + wi * 0.34f) % 1f
+                        val wx = headRx * (-0.52f + wi * 0.50f)
+                        val wy = headCy - headRy * 0.45f + wt * headRy * 0.82f
+                        paint.color = Color.argb(((1f - wt) * 210).toInt().coerceIn(0, 255), 125, 211, 252)
+                        canvas.drawOval(wx - baseSize * 0.016f, wy - baseSize * 0.03f, wx + baseSize * 0.016f, wy + baseSize * 0.03f, paint)
+                    }
+                }
+                // Yellow safety hard hat for construction workers
+                if (c.clothingStyle == ClothingStyle.CONSTRUCTION_WORKER) {
+                    paint.color = Color.parseColor("#FACC15")
+                    canvas.drawArc(-headRx * 1.08f, headCy - headRy * 1.18f, headRx * 1.08f, headCy - headRy * 0.05f, 180f, 180f, true, paint)
+                    paint.color = Color.parseColor("#EAB308")
+                    canvas.drawRoundRect(-headRx * 1.20f, headCy - headRy * 0.52f, headRx * 1.20f, headCy - headRy * 0.36f, 6f, 6f, paint)
+                }
                 // Head Gamcha (মাথায় বাঁধা লাল-সাদা গামছা)
                 if (c.headGamchaEnabled) {
                     paint.color = Color.parseColor("#DC2626")
@@ -2772,7 +2881,8 @@ object SceneRenderer2D {
                     timeSec, paint, voiceAmplitude = voiceAmplitude,
                     autoMicroMotion = autoMicroMotion, blinkOffset = index * 1.17f,
                     eyeGaze = effectiveGaze, thickBrows = c.thickBrows,
-                    sleepyEyes = c.sleepyEyesEnabled, skinTone = skinColor
+                    sleepyEyes = c.sleepyEyesEnabled, skinTone = skinColor,
+                    eyeCatchlightEnabled = c.eyeCatchlightEnabled
                 )
                 // Star / Heart eyes micro-FX
                 if (c.starHeartEyesFx) {
@@ -3297,6 +3407,74 @@ object SceneRenderer2D {
                 canvas.drawRect(-s * 0.40f, s * 0.56f, s * 0.40f, s * 0.67f, paint)
                 canvas.drawLine(-s * 0.32f, -s * 0.06f, s * 0.32f, s * 0.52f, paint.apply { strokeWidth = 5f })
             }
+            ClothingStyle.TRAFFIC_POLICE -> {
+                paint.color = Color.parseColor("#60A5FA")
+                canvas.drawRoundRect(-s * 0.36f, -s * 0.06f, s * 0.36f, s * 0.48f, s * 0.14f, s * 0.14f, paint)
+                paint.color = Color.parseColor("#FACC15")
+                canvas.drawRect(-s * 0.36f, s * 0.12f, s * 0.36f, s * 0.18f, paint)
+                canvas.drawLine(-s * 0.30f, -s * 0.04f, s * 0.30f, s * 0.42f, paint.apply { strokeWidth = 6f })
+                paint.color = Color.parseColor("#1E3A8A")
+                canvas.drawRect(-s * 0.36f, s * 0.38f, s * 0.36f, s * 0.48f, paint)
+            }
+            ClothingStyle.ANSAR_CHOWKIDAR -> {
+                paint.color = Color.parseColor("#4D7C0F")
+                canvas.drawRoundRect(-s * 0.36f, -s * 0.06f, s * 0.36f, s * 0.48f, s * 0.14f, s * 0.14f, paint)
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRect(-s * 0.36f, s * 0.36f, s * 0.36f, s * 0.45f, paint)
+                canvas.drawCircle(-s * 0.16f, s * 0.10f, s * 0.055f, paint)
+            }
+            ClothingStyle.RICKSHAW_MAJHI -> {
+                paint.color = Color.parseColor("#F1F5F9")
+                canvas.drawRoundRect(-s * 0.30f, -s * 0.04f, s * 0.30f, s * 0.42f, s * 0.10f, s * 0.10f, paint)
+                // Waist-tied red-check gamcha
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRoundRect(-s * 0.34f, s * 0.34f, s * 0.34f, s * 0.56f, 6f, 6f, paint)
+                paint.color = Color.WHITE
+                canvas.drawRect(-s * 0.18f, s * 0.34f, -s * 0.12f, s * 0.56f, paint)
+                canvas.drawRect(s * 0.12f, s * 0.34f, s * 0.18f, s * 0.56f, paint)
+            }
+            ClothingStyle.FARMER_FOLDED_LUNGI -> {
+                paint.color = Color.parseColor("#E2E8F0")
+                canvas.drawRoundRect(-s * 0.34f, -s * 0.06f, s * 0.34f, s * 0.30f, s * 0.12f, s * 0.12f, paint)
+                // Knee-folded checkered lungi
+                paint.color = secondary
+                canvas.drawRoundRect(-s * 0.36f, s * 0.24f, s * 0.36f, s * 0.48f, 8f, 8f, paint)
+                paint.color = Color.argb(95, 255, 255, 255)
+                canvas.drawRect(-s * 0.36f, s * 0.42f, s * 0.36f, s * 0.47f, paint)
+            }
+            ClothingStyle.CONSTRUCTION_WORKER -> {
+                paint.color = Color.parseColor("#1D4ED8")
+                canvas.drawRoundRect(-s * 0.36f, -s * 0.06f, s * 0.36f, s * 0.48f, s * 0.14f, s * 0.14f, paint)
+                // Hi-vis safety vest
+                paint.color = Color.parseColor("#F97316")
+                canvas.drawRect(-s * 0.32f, 0f, s * 0.32f, s * 0.44f, paint)
+                paint.color = Color.parseColor("#EAB308")
+                canvas.drawRect(-s * 0.32f, s * 0.18f, s * 0.32f, s * 0.24f, paint)
+                canvas.drawRect(-s * 0.32f, s * 0.32f, s * 0.32f, s * 0.38f, paint)
+            }
+            ClothingStyle.JAMDANI_SAREE -> {
+                paint.color = primary
+                canvas.drawRoundRect(-s * 0.38f, -s * 0.06f, s * 0.38f, s * 0.68f, s * 0.14f, s * 0.14f, paint)
+                paint.color = Color.parseColor("#FBBF24")
+                canvas.drawRect(-s * 0.38f, s * 0.56f, s * 0.38f, s * 0.64f, paint)
+                // Geometric diamond motifs
+                paint.color = Color.argb(215, 254, 243, 199)
+                for (di in -1..1) {
+                    val dx = di * s * 0.18f
+                    canvas.drawCircle(dx, s * 0.20f, s * 0.042f, paint)
+                    canvas.drawCircle(dx, s * 0.40f, s * 0.042f, paint)
+                }
+            }
+            ClothingStyle.BRIDAL_BENARASI -> {
+                paint.color = Color.parseColor("#991B1B")
+                canvas.drawRoundRect(-s * 0.40f, -s * 0.08f, s * 0.40f, s * 0.72f, s * 0.16f, s * 0.16f, paint)
+                paint.color = Color.parseColor("#F59E0B")
+                canvas.drawRect(-s * 0.40f, s * 0.54f, s * 0.40f, s * 0.68f, paint)
+                canvas.drawRect(-s * 0.34f, -s * 0.06f, -s * 0.12f, s * 0.62f, paint.apply { color = Color.argb(120, 251, 191, 36) })
+                paint.color = Color.parseColor("#FEF08A")
+                canvas.drawCircle(0f, s * 0.22f, s * 0.045f, paint)
+                canvas.drawCircle(s * 0.16f, s * 0.38f, s * 0.038f, paint)
+            }
         }
         canvas.restore()
 
@@ -3505,7 +3683,8 @@ object SceneRenderer2D {
         eyeGaze: EyeGazeDirection = EyeGazeDirection.CENTER,
         thickBrows: Boolean = false,
         sleepyEyes: Boolean = false,
-        skinTone: Int = Color.parseColor("#FDE68A")
+        skinTone: Int = Color.parseColor("#FDE68A"),
+        eyeCatchlightEnabled: Boolean = true
     ) {
         val eyeColor = if (glowingEyes) Color.parseColor("#22D3EE") else Color.parseColor("#0F172A")
         val blinkPhase = (timeSec + blinkOffset) % 3.4f
@@ -3574,9 +3753,11 @@ object SceneRenderer2D {
                 paint.color = Color.parseColor("#0F172A")
                 canvas.drawCircle(ex + gazeDx, cy - r * 0.13f, pupilR * 0.72f, paint)
                 // Crisp dual catchlight sparkles
-                paint.color = Color.WHITE
-                canvas.drawCircle(ex + gazeDx - pupilR * 0.42f, cy - r * 0.19f, pupilR * 0.36f, paint)
-                canvas.drawCircle(ex + gazeDx + pupilR * 0.32f, cy - r * 0.09f, pupilR * 0.18f, paint)
+                if (eyeCatchlightEnabled) {
+                    paint.color = Color.WHITE
+                    canvas.drawCircle(ex + gazeDx - pupilR * 0.42f, cy - r * 0.19f, pupilR * 0.36f, paint)
+                    canvas.drawCircle(ex + gazeDx + pupilR * 0.32f, cy - r * 0.09f, pupilR * 0.18f, paint)
+                }
                 // Half-closed sleepy eyelid overlay
                 if (sleepyEyes) {
                     paint.style = Paint.Style.FILL
@@ -4539,9 +4720,114 @@ object SceneRenderer2D {
                 paint.color = Color.parseColor("#F59E0B")
                 canvas.drawCircle(hx + s * 0.11f, hy - s * 0.09f, s * 0.055f, paint)
             }
+            HeldProp.HURRICANE_LAMP -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(110, 251, 191, 36)
+                canvas.drawCircle(hx, hy + s * 0.10f, s * 0.20f, paint)
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawRoundRect(hx - s * 0.09f, hy + s * 0.20f, hx + s * 0.09f, hy + s * 0.30f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#FEF08A")
+                canvas.drawOval(hx - s * 0.08f, hy - s * 0.02f, hx + s * 0.08f, hy + s * 0.20f, paint)
+                paint.color = Color.parseColor("#F97316")
+                canvas.drawOval(hx - s * 0.03f, hy + s * 0.05f, hx + s * 0.03f, hy + s * 0.15f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.018f).coerceAtLeast(1.8f)
+                paint.color = Color.parseColor("#92400E")
+                canvas.drawArc(hx - s * 0.10f, hy - s * 0.16f, hx + s * 0.10f, hy + s * 0.02f, 180f, 180f, false, paint)
+                paint.style = Paint.Style.FILL
+            }
+            HeldProp.EKTARA -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.028f).coerceAtLeast(2.4f)
+                paint.color = Color.parseColor("#92400E")
+                canvas.drawLine(hx - s * 0.05f, hy - s * 0.34f, hx - s * 0.02f, hy + s * 0.18f, paint)
+                canvas.drawLine(hx + s * 0.05f, hy - s * 0.34f, hx + s * 0.02f, hy + s * 0.18f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                canvas.drawCircle(hx, hy + s * 0.20f, s * 0.11f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 1.5f
+                paint.color = Color.WHITE
+                canvas.drawLine(hx, hy - s * 0.32f, hx, hy + s * 0.22f, paint)
+                paint.style = Paint.Style.FILL
+            }
+            HeldProp.FISH_VEGGIES -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                canvas.drawRoundRect(hx - s * 0.18f, hy + s * 0.02f, hx + s * 0.18f, hy + s * 0.20f, 6f, 6f, paint)
+                paint.color = Color.parseColor("#94A3B8")
+                canvas.drawOval(hx - s * 0.14f, hy - s * 0.06f, hx + s * 0.10f, hy + s * 0.06f, paint)
+                paint.color = Color.parseColor("#16A34A")
+                canvas.drawOval(hx + s * 0.02f, hy - s * 0.10f, hx + s * 0.16f, hy + s * 0.05f, paint)
+            }
+            HeldProp.FOOD_PLATE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#E2E8F0")
+                canvas.drawOval(hx - s * 0.20f, hy - s * 0.02f, hx + s * 0.20f, hy + s * 0.10f, paint)
+                paint.color = Color.WHITE
+                canvas.drawOval(hx - s * 0.13f, hy - s * 0.08f, hx + s * 0.05f, hy + s * 0.04f, paint)
+                paint.color = Color.parseColor("#EA580C")
+                canvas.drawCircle(hx + s * 0.09f, hy - s * 0.02f, s * 0.045f, paint)
+            }
+            HeldProp.CLAY_TEA_CUP -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#C2410C")
+                canvas.drawRoundRect(hx - s * 0.07f, hy - s * 0.10f, hx + s * 0.07f, hy + s * 0.08f, 5f, 5f, paint)
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawOval(hx - s * 0.06f, hy - s * 0.11f, hx + s * 0.06f, hy - s * 0.07f, paint)
+            }
+            HeldProp.BUCKET_MUG -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#0EA5E9")
+                val bk = Path().apply {
+                    moveTo(hx - s * 0.13f, hy + s * 0.04f)
+                    lineTo(hx + s * 0.13f, hy + s * 0.04f)
+                    lineTo(hx + s * 0.10f, hy + s * 0.30f)
+                    lineTo(hx - s * 0.10f, hy + s * 0.30f)
+                    close()
+                }
+                canvas.drawPath(bk, paint)
+                paint.color = Color.parseColor("#EF4444")
+                canvas.drawRoundRect(hx + s * 0.08f, hy + s * 0.02f, hx + s * 0.18f, hy + s * 0.14f, 4f, 4f, paint)
+            }
+            HeldProp.TEA_FLASK -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#0F766E")
+                canvas.drawRoundRect(hx - s * 0.075f, hy - s * 0.24f, hx + s * 0.075f, hy + s * 0.14f, 6f, 6f, paint)
+                paint.color = Color.parseColor("#F59E0B")
+                canvas.drawRoundRect(hx - s * 0.08f, hy - s * 0.29f, hx + s * 0.08f, hy - s * 0.22f, 4f, 4f, paint)
+            }
+            HeldProp.NOTEBOOK_PEN -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#38BDF8")
+                canvas.drawRoundRect(hx - s * 0.12f, hy - s * 0.14f, hx + s * 0.10f, hy + s * 0.14f, 4f, 4f, paint)
+                paint.color = Color.WHITE
+                canvas.drawRect(hx - s * 0.08f, hy - s * 0.10f, hx + s * 0.06f, hy + s * 0.10f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.022f).coerceAtLeast(2f)
+                paint.color = Color.parseColor("#0F172A")
+                canvas.drawLine(hx + s * 0.06f, hy - s * 0.12f, hx + s * 0.16f, hy + s * 0.08f, paint)
+                paint.style = Paint.Style.FILL
+            }
+            HeldProp.OFFICE_FILE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#1D4ED8")
+                canvas.drawRoundRect(hx - s * 0.14f, hy - s * 0.16f, hx + s * 0.14f, hy + s * 0.16f, 5f, 5f, paint)
+                paint.color = Color.WHITE
+                canvas.drawRect(hx - s * 0.08f, hy - s * 0.06f, hx + s * 0.08f, hy + s * 0.04f, paint)
+            }
             HeldProp.NONE -> Unit
         }
         paint.style = prevStyle
+    }
+
+    internal fun timeOfDayCharacterTint(timeOfDay: TimeOfDay): Int = when (timeOfDay) {
+        TimeOfDay.DAWN -> Color.argb(32, 251, 146, 60)
+        TimeOfDay.NOON -> Color.argb(24, 254, 249, 195)
+        TimeOfDay.GOLDEN_HOUR -> Color.argb(46, 245, 158, 11)
+        TimeOfDay.EVENING -> Color.argb(42, 79, 70, 229)
+        TimeOfDay.MIDNIGHT -> Color.argb(64, 15, 23, 42)
+        TimeOfDay.AUTO -> Color.TRANSPARENT
     }
 
     internal fun drawFloatingCalloutTitle(
