@@ -29,11 +29,13 @@ import com.example.data.model.BackgroundTheme
 import com.example.data.model.BgMusicPreset
 import com.example.data.model.CharacterAction
 import com.example.data.model.CharacterBibleEntry
+import com.example.data.model.CinemaFilter
 import com.example.data.model.CreationMode
 import com.example.data.model.DialogueAudioClip
 import com.example.data.model.DramaSeries
 import com.example.data.model.EpisodePlan
 import com.example.data.model.ExportQuality
+import com.example.data.model.FrameOverlay
 import com.example.data.model.PublishingMetadata
 import com.example.data.model.SceneSpec
 import com.example.data.model.SfxPreset
@@ -41,6 +43,7 @@ import com.example.data.model.StarterTemplate
 import com.example.data.model.StudioProject
 import com.example.data.model.StudioStarterCast
 import com.example.data.model.SubtitleStyle
+import com.example.data.model.TimeOfDay
 import com.example.data.model.TimelineState
 import com.example.data.model.VisualMode
 import com.example.data.model.VoicePreset
@@ -403,6 +406,25 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
         _uiState.update {
             it.copy(infoMessage = "বাংলা সংলাপের দৈর্ঘ্য অনুযায়ী সব দৃশ্যের সময় স্বয়ংক্রিয়ভাবে সেট হয়েছে!")
+        }
+    }
+
+    fun applyColorGradingPack(
+        labelBn: String,
+        filter: CinemaFilter,
+        timeOfDay: TimeOfDay,
+        overlay: FrameOverlay
+    ) {
+        updateActiveProject { project ->
+            project.copy(
+                cinemaFilter = filter,
+                scenes = project.scenes.map { sc ->
+                    sc.copy(timeOfDay = timeOfDay, frameOverlay = overlay)
+                }
+            )
+        }
+        _uiState.update {
+            it.copy(infoMessage = "সব দৃশ্যে \"$labelBn\" কালার গ্রেডিং প্রয়োগ হয়েছে!")
         }
     }
 
@@ -2846,7 +2868,8 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         watermarkCorner = branding.watermarkCorner.id,
                         showProgressBar = branding.showProgressBar,
                         progressBarAtTop = branding.progressBarAtTop,
-                        bitrateMultiplier = if (branding.dataSaverMode) 0.55f else 1.0f
+                        bitrateMultiplier = if (branding.dataSaverMode) 0.55f else 1.0f,
+                        outroQuoteText = branding.outroQuoteText
                     ),
                     onProgress = { p, msg ->
                         _uiState.update { s ->

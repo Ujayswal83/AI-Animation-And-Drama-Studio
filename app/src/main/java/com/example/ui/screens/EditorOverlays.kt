@@ -62,11 +62,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.model.CharacterAction
 import com.example.data.model.CharacterBibleEntry
-import com.example.data.model.CharacterShape
-import com.example.data.model.ClothingStyle
 import com.example.data.model.DramaSeries
-import com.example.data.model.EmotionType
-import com.example.data.model.HairStyle
 import com.example.data.model.SceneCharacter
 import com.example.data.model.SceneSpec
 import com.example.data.model.StudioProject

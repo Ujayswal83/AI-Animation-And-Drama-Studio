@@ -27,6 +27,18 @@ enum class WatermarkCorner(val id: String, val labelBn: String, val labelEn: Str
     }
 }
 
+enum class OutroCtaStyle(val id: String, val labelBn: String, val labelEn: String, val taglineBn: String) {
+    ALL_SOCIAL("all_social", "লাইক•কমেন্ট•শেয়ার", "Like•Comment•Share", "লাইক, কমেন্ট ও শেয়ার করে পাশে থাকুন!"),
+    YOUTUBE_SUB("youtube_sub", "সাবস্ক্রাইব ও বেল", "Subscribe & Bell", "সাবস্ক্রাইব করে বেল আইকন চাপুন!"),
+    FACEBOOK_FOLLOW("facebook_follow", "ফলো ও শেয়ার", "Follow & Share", "পেজটি ফলো করে বন্ধুদের সাথে শেয়ার করুন!"),
+    NEXT_EPISODE("next_episode", "পরের পর্ব দেখুন", "Watch Next Part", "ধন্যবাদ! পরের পর্ব দেখতে সাথেই থাকুন।");
+
+    companion object {
+        fun fromId(id: String?): OutroCtaStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ALL_SOCIAL
+    }
+}
+
 data class ChannelBranding(
     val channelName: String = "",
     val channelTagline: String = "সাবস্ক্রাইব করে পাশে থাকুন!",
@@ -39,7 +51,9 @@ data class ChannelBranding(
     val watermarkCorner: WatermarkCorner = WatermarkCorner.TOP_RIGHT,
     val showProgressBar: Boolean = false,
     val progressBarAtTop: Boolean = true,
-    val dataSaverMode: Boolean = false
+    val dataSaverMode: Boolean = false,
+    val outroCtaStyle: OutroCtaStyle = OutroCtaStyle.ALL_SOCIAL,
+    val outroQuoteText: String = ""
 )
 
 /**
@@ -72,7 +86,9 @@ object ChannelBrandingStore {
                 watermarkCorner = WatermarkCorner.fromId(o.optString("watermarkCorner", "top_right")),
                 showProgressBar = o.optBoolean("showProgressBar", false),
                 progressBarAtTop = o.optBoolean("progressBarAtTop", true),
-                dataSaverMode = o.optBoolean("dataSaverMode", false)
+                dataSaverMode = o.optBoolean("dataSaverMode", false),
+                outroCtaStyle = OutroCtaStyle.fromId(o.optString("outroCtaStyle", "all_social")),
+                outroQuoteText = o.optString("outroQuoteText", "").take(96)
             )
         }.getOrDefault(ChannelBranding())
     }
@@ -91,6 +107,8 @@ object ChannelBrandingStore {
             put("showProgressBar", branding.showProgressBar)
             put("progressBarAtTop", branding.progressBarAtTop)
             put("dataSaverMode", branding.dataSaverMode)
+            put("outroCtaStyle", branding.outroCtaStyle.id)
+            put("outroQuoteText", branding.outroQuoteText.trim().take(96))
         }.toString()
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
             putString(KEY_DEFAULT, json)

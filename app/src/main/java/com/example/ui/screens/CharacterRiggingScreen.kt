@@ -88,7 +88,6 @@ import com.example.data.model.CharacterRigConfig
 import com.example.data.model.CharacterShape
 import com.example.data.model.ClothingStyle
 import com.example.data.model.CostumePattern
-import com.example.data.model.CustomCostumeConfig
 import com.example.data.model.EmblemStyle
 import com.example.data.model.EmotionType
 import com.example.data.model.RigJoint

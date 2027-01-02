@@ -207,7 +207,23 @@ enum class CharacterAction(val id: String, val labelBn: String) {
     JUMP("jump", "লাফ"),
     CRY("cry", "কান্না"),
     ANGRY_GESTURE("angry_gesture", "রাগান্বিত"),
-    SURPRISED("surprised", "চমকে যাওয়া");
+    SURPRISED("surprised", "চমকে যাওয়া"),
+    HEAD_HOLD_STRESS("head_hold_stress", "মাথায় হাত হতাশা"),
+    POINT_WARNING("point_warning", "আঙুল তুলে সতর্ক"),
+    SALAM_SALUTE("salam_salute", "কপালে সালাম"),
+    PLEAD_HANDS("plead_hands", "হাত জোড় অনুরোধ"),
+    HANDS_ON_HIPS("hands_on_hips", "কোমরে হাত"),
+    SCRATCH_HEAD("scratch_head", "মাথা চুলকানো"),
+    PHONE_CALL("phone_call", "কানে ফোন"),
+    WAVE_NO("wave_no", "হাত নেড়ে না"),
+    BEATING_CHEST_CRY("beating_chest_cry", "বুক চাপড়ে কান্না"),
+    CALL_RICKSHAW("call_rickshaw", "রিকশা ডাকা"),
+    PRAY_DUA("pray_dua", "দোয়া / মোনাজাত"),
+    SIP_TEA("sip_tea", "চায়ের কাপে চুমুক"),
+    CLAP("clap", "তালি দেওয়া"),
+    SHY_LAUGH("shy_laugh", "মুখ ঢেকে হাসা"),
+    STRETCH_YAWN("stretch_yawn", "আড়মোড়া / হাই তোলা"),
+    SHIVER("shiver", "ভয়ে বা শীতে কাঁপা");
 
     companion object {
         fun fromId(id: String): CharacterAction =
@@ -222,7 +238,21 @@ enum class ClothingStyle(val id: String, val labelBn: String) {
     FORMAL("formal", "ফরমাল"),
     HOODIE("hoodie", "হুডি"),
     SCHOOL("school", "স্কুল ড্রেস"),
-    ARMOR("armor", "অ্যাডভেঞ্চার");
+    ARMOR("armor", "অ্যাডভেঞ্চার"),
+    LUNGI_FOTUA("lungi_fotua", "লুঙ্গি ও ফতুয়া"),
+    SALWAR_KAMEEZ("salwar_kameez", "সালোয়ার-কামিজ"),
+    POLICE_UNIFORM("police_uniform", "পুলিশ ইউনিফর্ম"),
+    DOCTOR_APRON("doctor_apron", "ডাক্তার অ্যাপ্রন"),
+    JUBBA_IMAM("jubba_imam", "হুজুরের জুব্বা"),
+    FESTIVE_BOISHAKH("festive_boishakh", "বৈশাখী সাজ"),
+    COLLEGE_STUDENT("college_student", "কলেজ ড্রেস"),
+    LAWYER_COAT("lawyer_coat", "উকিলের কোট"),
+    NURSE_UNIFORM("nurse_uniform", "নার্স ইউনিফর্ম"),
+    FIRE_FIGHTER("fire_fighter", "ফায়ার সার্ভিস"),
+    GARMENT_WORKER("garment_worker", "গার্মেন্টস কর্মী"),
+    SPORTS_JERSEY("sports_jersey", "খেলার জার্সি"),
+    WINTER_SHAWL("winter_shawl", "শীতের চাদর/শাল"),
+    BRIDAL_LEHENGA("bridal_lehenga", "বর/কনের সাজ");
 
     companion object {
         fun fromId(id: String): ClothingStyle =
@@ -236,7 +266,12 @@ enum class HairStyle(val id: String, val labelBn: String) {
     LONG("long", "লম্বা চুল"),
     SPIKY("spiky", "স্পাইকি"),
     BUN("bun", "খোঁপা"),
-    CAP("cap", "টুপি");
+    CAP("cap", "টুপি"),
+    BRAIDED("braided", "বেণি করা চুল"),
+    HIJAB("hijab", "হিজাব"),
+    BALD("bald", "টাক মাথা"),
+    SIDE_PART("side_part", "সিঁথি করা"),
+    LONG_CURLY("long_curly", "কুঁকড়া লম্বা");
 
     companion object {
         fun fromId(id: String): HairStyle =
@@ -355,7 +390,28 @@ enum class HeldProp(val id: String, val labelBn: String, val labelEn: String) {
     MOBILE_PHONE("mobile_phone", "মোবাইল ফোন", "Phone"),
     BOOK("book", "বই", "Book"),
     UMBRELLA("umbrella", "ছাতা", "Umbrella"),
-    WALKING_STICK("walking_stick", "লাঠি", "Walking Stick");
+    WALKING_STICK("walking_stick", "লাঠি", "Walking Stick"),
+    BAZAR_BAG("bazar_bag", "বাজারের ব্যাগ", "Bazar Bag"),
+    SCHOOL_BAG("school_bag", "স্কুল ব্যাগ", "School Bag"),
+    TORCHLIGHT("torchlight", "টর্চলাইট", "Torchlight"),
+    FLUTE("flute", "বাঁশি", "Flute"),
+    KETTLE("kettle", "চায়ের কেতলি", "Tea Kettle"),
+    SICKLE("sickle", "কাস্তে", "Sickle"),
+    HAND_FAN("hand_fan", "তালপাতার পাখা", "Hand Fan"),
+    BROOM("broom", "ঝাড়ু", "Broom"),
+    NEWSPAPER("newspaper", "খবরের কাগজ", "Newspaper"),
+    CRICKET_BAT("cricket_bat", "ক্রিকেট ব্যাট", "Cricket Bat"),
+    CLAY_POT("clay_pot", "মাটির কলসি", "Clay Pot"),
+    TIFFIN_BOX("tiffin_box", "টিফিন বক্স", "Tiffin Box"),
+    MURI_CONE("muri_cone", "মুড়ির ঠোঙ্গা", "Muri Cone"),
+    TEA_TRAY("tea_tray", "চায়ের ট্রে", "Tea Tray"),
+    SUITCASE("suitcase", "স্যুটকেস", "Suitcase"),
+    MICROPHONE("microphone", "মাইক্রোফোন", "Microphone"),
+    OAR("oar", "বৈঠা", "Oar"),
+    LETTER("letter", "চিঠি / খাম", "Letter"),
+    WATER_BOTTLE("water_bottle", "পানির বোতল", "Water Bottle"),
+    CRUTCH("crutch", "ক্র্যাচ", "Crutch"),
+    HEAD_BASKET("head_basket", "মাথায় ঝুড়ি", "Head Basket");
 
     companion object {
         fun fromId(id: String?): HeldProp =
@@ -394,7 +450,9 @@ enum class TraditionalDetail(val id: String, val labelBn: String, val labelEn: S
     TOPI_CAP("topi_cap", "টুপি", "Topi Cap"),
     GAMCHA_SCARF("gamcha_scarf", "গামছা / মাফলার", "Gamcha / Scarf"),
     PANJABI_COLLAR("panjabi_collar", "পাঞ্জাবি কলার", "Panjabi Collar"),
-    SAREE_BORDER("saree_border", "শাড়ির পাড়", "Saree Border");
+    SAREE_BORDER("saree_border", "শাড়ির পাড়", "Saree Border"),
+    MATHAL_HAT("mathal_hat", "বাঁশের মাথাল", "Mathal Hat"),
+    GROOM_PAGRI("groom_pagri", "বরের পাগড়ি", "Groom Pagri");
 
     companion object {
         fun fromId(id: String?): TraditionalDetail =
@@ -437,6 +495,116 @@ enum class VoiceSpacePreset(val id: String, val labelBn: String, val labelEn: St
     companion object {
         fun fromId(id: String?): VoiceSpacePreset =
             entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class FestiveDecorEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    EID_MOON_STARS("eid_moon_stars", "ঈদের চাঁদ-তারা", "Eid Moon & Stars"),
+    WEDDING_LIGHTS("wedding_lights", "বিয়ের মরিচবাতি", "Wedding Lights"),
+    BOISHAKH_LANTERNS("boishakh_lanterns", "বৈশাখী ফানুস", "Boishakh Lanterns"),
+    ALPANA_GLOW("alpana_glow", "আল্পনা গ্লো", "Alpana Glow");
+
+    companion object {
+        fun fromId(id: String?): FestiveDecorEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class LightRayEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    MORNING_RAYS("morning_rays", "সকালের রোদ", "Morning Rays"),
+    GOLDEN_FLARE("golden_flare", "গোধূলি ফ্লেয়ার", "Golden Flare"),
+    STREET_LAMP_BEAM("street_lamp_beam", "ল্যাম্প রশ্মি", "Lamp Beam");
+
+    companion object {
+        fun fromId(id: String?): LightRayEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class EmojiRainEffect(val id: String, val labelBn: String, val labelEn: String, val symbol: String) {
+    NONE("none", "নেই", "None", ""),
+    HEARTS("hearts", "ভালোবাসা", "Hearts", "❤️"),
+    LAUGHING("laughing", "হাসি", "Laughing", "😂"),
+    TEARS("tears", "চোখের জল", "Tears", "💧"),
+    STARS("stars", "তারা", "Stars", "✨"),
+    ROSE_PETALS("rose_petals", "গোলাপের পাপড়ি", "Rose Petals", "🌸");
+
+    companion object {
+        fun fromId(id: String?): EmojiRainEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class CharacterAuraEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    FIRE_ANGER("fire_anger", "আগুনের রাগ", "Fire Anger"),
+    GOLDEN_HERO("golden_hero", "সোনালি বীরত্ব", "Golden Hero"),
+    ELECTRIC_SHOCK("electric_shock", "বিদ্যুৎ চমক", "Electric Shock"),
+    SAD_BLUE_RAIN("sad_blue_rain", "মনখারাপ মেঘ", "Sad Blue Cloud");
+
+    companion object {
+        fun fromId(id: String?): CharacterAuraEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class SpeechBubbleStyle(val id: String, val labelBn: String, val labelEn: String) {
+    CLASSIC("classic", "সাধারণ", "Classic"),
+    SHOUT_SPIKY("shout_spiky", "চিৎকার", "Shout"),
+    WHISPER_DASHED("whisper_dashed", "ফিসফিস", "Whisper"),
+    NEON_TECH("neon_tech", "নিয়ন টেক", "Neon Tech");
+
+    companion object {
+        fun fromId(id: String?): SpeechBubbleStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CLASSIC
+    }
+}
+
+enum class BodyBuild(val id: String, val labelBn: String, val labelEn: String, val widthScale: Float) {
+    SLIM("slim", "চিকন", "Slim", 0.86f),
+    NORMAL("normal", "স্বাভাবিক", "Normal", 1.0f),
+    CHUBBY("chubby", "স্বাস্থ্যবান", "Chubby", 1.24f);
+
+    companion object {
+        fun fromId(id: String?): BodyBuild =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NORMAL
+    }
+}
+
+enum class FootwearStyle(val id: String, val labelBn: String, val labelEn: String) {
+    SANDALS("sandals", "চটি/স্যান্ডেল", "Sandals"),
+    BAREFOOT("barefoot", "খালি পা", "Barefoot"),
+    SCHOOL_SHOES("school_shoes", "স্কুল জুতা", "School Shoes"),
+    NAGRA("nagra", "নাগরা", "Nagra"),
+    SNEAKERS("sneakers", "কেডস", "Sneakers");
+
+    companion object {
+        fun fromId(id: String?): FootwearStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: SANDALS
+    }
+}
+
+enum class EyeGazeDirection(val id: String, val labelBn: String, val labelEn: String, val offsetX: Float) {
+    CENTER("center", "সামনে", "Center", 0f),
+    LEFT("left", "বামে", "Left", -1f),
+    RIGHT("right", "ডানে", "Right", 1f);
+
+    companion object {
+        fun fromId(id: String?): EyeGazeDirection =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CENTER
+    }
+}
+
+enum class FaceShape(val id: String, val labelBn: String, val labelEn: String, val widthScale: Float, val heightScale: Float) {
+    ROUND("round", "গোল মুখ", "Round", 1.08f, 0.96f),
+    OVAL("oval", "লম্বাটে মুখ", "Oval", 0.92f, 1.08f),
+    SQUARE("square", "চৌকো মুখ", "Square", 1.02f, 1.00f);
+
+    companion object {
+        fun fromId(id: String?): FaceShape =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: ROUND
     }
 }
 
@@ -635,7 +803,41 @@ data class SceneCharacter(
     val entryStyle: CharacterEntryStyle = CharacterEntryStyle.NONE,
     val ageWrinkles: Boolean = false,
     val traditionalDetail: TraditionalDetail = TraditionalDetail.NONE,
-    val bindiEnabled: Boolean = false
+    val bindiEnabled: Boolean = false,
+    val earringsEnabled: Boolean = false,
+    val bodyBuild: BodyBuild = BodyBuild.NORMAL,
+    val footwear: FootwearStyle = FootwearStyle.SANDALS,
+    val eyeGaze: EyeGazeDirection = EyeGazeDirection.CENTER,
+    val sweatDropEnabled: Boolean = false,
+    val tearsEnabled: Boolean = false,
+    val moleEnabled: Boolean = false,
+    val thickBrows: Boolean = false,
+    val auraEffect: CharacterAuraEffect = CharacterAuraEffect.NONE,
+    val banglesEnabled: Boolean = false,
+    val watchEnabled: Boolean = false,
+    val sunglassesEnabled: Boolean = false,
+    val sindoorEnabled: Boolean = false,
+    val necklaceEnabled: Boolean = false,
+    val idCardEnabled: Boolean = false,
+    val stethoscopeEnabled: Boolean = false,
+    val tieEnabled: Boolean = false,
+    val paanLipsEnabled: Boolean = false,
+    val darkCirclesEnabled: Boolean = false,
+    val goofyToothEnabled: Boolean = false,
+    val blushEnabled: Boolean = false,
+    val angryVeinFx: Boolean = false,
+    val starHeartEyesFx: Boolean = false,
+    val shoulderBreathEnabled: Boolean = true,
+    val faceShape: FaceShape = FaceShape.ROUND,
+    val heightScale: Float = 1.0f,
+    val sleepyEyesEnabled: Boolean = false,
+    val coldBreathFx: Boolean = false,
+    val headGamchaEnabled: Boolean = false,
+    val mehndiHandsEnabled: Boolean = false,
+    val bandageEnabled: Boolean = false,
+    val redNoseEnabled: Boolean = false,
+    val facialHairColorHex: String = "",
+    val softCelShading: Boolean = true
 )
 
 data class SceneSpec(
@@ -703,6 +905,26 @@ data class SceneSpec(
     val voiceSpace: VoiceSpacePreset = VoiceSpacePreset.NONE,
     val hookBadgeText: String = "",
     val hookCountdownEnabled: Boolean = false,
+    val festiveDecor: FestiveDecorEffect = FestiveDecorEffect.NONE,
+    val cinemaLetterbox: Boolean = false,
+    val showSceneCounter: Boolean = false,
+    val autoEmojiSubtitle: Boolean = false,
+    val characterRimLight: Boolean = false,
+    val dualFaceOffMode: Boolean = false,
+    val lightRayEffect: LightRayEffect = LightRayEffect.NONE,
+    val weatherIntensity: Float = 0.85f,
+    val stampBadgeText: String = "",
+    val emojiRain: EmojiRainEffect = EmojiRainEffect.NONE,
+    val speechBubbleStyle: SpeechBubbleStyle = SpeechBubbleStyle.CLASSIC,
+    val namePlateText: String = "",
+    val playbackSpeed: Float = 1.0f,
+    val autoShotRhythm: Boolean = false,
+    val colorWarmth: Float = 0.0f,
+    val vignetteStrength: Float = 0.0f,
+    val footstepDustEnabled: Boolean = true,
+    val autoLookAtSpeaker: Boolean = true,
+    val listenerNodEnabled: Boolean = true,
+    val breezeMotionEnabled: Boolean = true,
     val timedSfxCues: List<TimedSfxCue> = emptyList(),
     val characters: List<SceneCharacter> = emptyList()
 )
@@ -976,6 +1198,26 @@ object StudioJsonCodec {
                 put("voiceSpace", scene.voiceSpace.id)
                 if (scene.hookBadgeText.isNotBlank()) put("hookBadgeText", scene.hookBadgeText.trim().take(36))
                 put("hookCountdownEnabled", scene.hookCountdownEnabled)
+                put("festiveDecor", scene.festiveDecor.id)
+                put("cinemaLetterbox", scene.cinemaLetterbox)
+                put("showSceneCounter", scene.showSceneCounter)
+                put("autoEmojiSubtitle", scene.autoEmojiSubtitle)
+                put("characterRimLight", scene.characterRimLight)
+                put("dualFaceOffMode", scene.dualFaceOffMode)
+                put("lightRayEffect", scene.lightRayEffect.id)
+                put("weatherIntensity", scene.weatherIntensity.toDouble().coerceIn(0.25, 1.8))
+                if (scene.stampBadgeText.isNotBlank()) put("stampBadgeText", scene.stampBadgeText.trim().take(24))
+                put("emojiRain", scene.emojiRain.id)
+                put("speechBubbleStyle", scene.speechBubbleStyle.id)
+                if (scene.namePlateText.isNotBlank()) put("namePlateText", scene.namePlateText.trim().take(42))
+                put("playbackSpeed", scene.playbackSpeed.toDouble().coerceIn(0.55, 1.6))
+                put("autoShotRhythm", scene.autoShotRhythm)
+                put("colorWarmth", scene.colorWarmth.toDouble().coerceIn(-1.0, 1.0))
+                put("vignetteStrength", scene.vignetteStrength.toDouble().coerceIn(0.0, 1.0))
+                put("footstepDustEnabled", scene.footstepDustEnabled)
+                put("autoLookAtSpeaker", scene.autoLookAtSpeaker)
+                put("listenerNodEnabled", scene.listenerNodEnabled)
+                put("breezeMotionEnabled", scene.breezeMotionEnabled)
                 if (scene.timedSfxCues.isNotEmpty()) {
                     val cueArr = JSONArray()
                     scene.timedSfxCues.forEach { cue ->
@@ -1022,6 +1264,42 @@ object StudioJsonCodec {
                             put("ageWrinkles", ch.ageWrinkles)
                             put("traditionalDetail", ch.traditionalDetail.id)
                             put("bindiEnabled", ch.bindiEnabled)
+                            put("earringsEnabled", ch.earringsEnabled)
+                            put("bodyBuild", ch.bodyBuild.id)
+                            put("footwear", ch.footwear.id)
+                            put("eyeGaze", ch.eyeGaze.id)
+                            put("sweatDropEnabled", ch.sweatDropEnabled)
+                            put("tearsEnabled", ch.tearsEnabled)
+                            put("moleEnabled", ch.moleEnabled)
+                            put("thickBrows", ch.thickBrows)
+                            put("auraEffect", ch.auraEffect.id)
+                            put("banglesEnabled", ch.banglesEnabled)
+                            put("watchEnabled", ch.watchEnabled)
+                            put("sunglassesEnabled", ch.sunglassesEnabled)
+                            put("sindoorEnabled", ch.sindoorEnabled)
+                            put("necklaceEnabled", ch.necklaceEnabled)
+                            put("idCardEnabled", ch.idCardEnabled)
+                            put("stethoscopeEnabled", ch.stethoscopeEnabled)
+                            put("tieEnabled", ch.tieEnabled)
+                            put("paanLipsEnabled", ch.paanLipsEnabled)
+                            put("darkCirclesEnabled", ch.darkCirclesEnabled)
+                            put("goofyToothEnabled", ch.goofyToothEnabled)
+                            put("blushEnabled", ch.blushEnabled)
+                            put("angryVeinFx", ch.angryVeinFx)
+                            put("starHeartEyesFx", ch.starHeartEyesFx)
+                            put("shoulderBreathEnabled", ch.shoulderBreathEnabled)
+                            put("faceShape", ch.faceShape.id)
+                            put("heightScale", ch.heightScale.toDouble().coerceIn(0.78, 1.22))
+                            put("sleepyEyesEnabled", ch.sleepyEyesEnabled)
+                            put("coldBreathFx", ch.coldBreathFx)
+                            put("headGamchaEnabled", ch.headGamchaEnabled)
+                            put("mehndiHandsEnabled", ch.mehndiHandsEnabled)
+                            put("bandageEnabled", ch.bandageEnabled)
+                            put("redNoseEnabled", ch.redNoseEnabled)
+                            if (ch.facialHairColorHex.isNotBlank()) {
+                                put("facialHairColorHex", safeHex(ch.facialHairColorHex, ch.hairColorHex))
+                            }
+                            put("softCelShading", ch.softCelShading)
                         }
                     )
                 }
@@ -1070,7 +1348,41 @@ object StudioJsonCodec {
                         entryStyle = CharacterEntryStyle.fromId(co.optString("entryStyle", "none")),
                         ageWrinkles = co.optBoolean("ageWrinkles", false),
                         traditionalDetail = TraditionalDetail.fromId(co.optString("traditionalDetail", "none")),
-                        bindiEnabled = co.optBoolean("bindiEnabled", false)
+                        bindiEnabled = co.optBoolean("bindiEnabled", false),
+                        earringsEnabled = co.optBoolean("earringsEnabled", false),
+                        bodyBuild = BodyBuild.fromId(co.optString("bodyBuild", "normal")),
+                        footwear = FootwearStyle.fromId(co.optString("footwear", "sandals")),
+                        eyeGaze = EyeGazeDirection.fromId(co.optString("eyeGaze", "center")),
+                        sweatDropEnabled = co.optBoolean("sweatDropEnabled", false),
+                        tearsEnabled = co.optBoolean("tearsEnabled", false),
+                        moleEnabled = co.optBoolean("moleEnabled", false),
+                        thickBrows = co.optBoolean("thickBrows", false),
+                        auraEffect = CharacterAuraEffect.fromId(co.optString("auraEffect", "none")),
+                        banglesEnabled = co.optBoolean("banglesEnabled", false),
+                        watchEnabled = co.optBoolean("watchEnabled", false),
+                        sunglassesEnabled = co.optBoolean("sunglassesEnabled", false),
+                        sindoorEnabled = co.optBoolean("sindoorEnabled", false),
+                        necklaceEnabled = co.optBoolean("necklaceEnabled", false),
+                        idCardEnabled = co.optBoolean("idCardEnabled", false),
+                        stethoscopeEnabled = co.optBoolean("stethoscopeEnabled", false),
+                        tieEnabled = co.optBoolean("tieEnabled", false),
+                        paanLipsEnabled = co.optBoolean("paanLipsEnabled", false),
+                        darkCirclesEnabled = co.optBoolean("darkCirclesEnabled", false),
+                        goofyToothEnabled = co.optBoolean("goofyToothEnabled", false),
+                        blushEnabled = co.optBoolean("blushEnabled", false),
+                        angryVeinFx = co.optBoolean("angryVeinFx", false),
+                        starHeartEyesFx = co.optBoolean("starHeartEyesFx", false),
+                        shoulderBreathEnabled = co.optBoolean("shoulderBreathEnabled", true),
+                        faceShape = FaceShape.fromId(co.optString("faceShape", "round")),
+                        heightScale = co.optDouble("heightScale", 1.0).toFloat().coerceIn(0.78f, 1.22f),
+                        sleepyEyesEnabled = co.optBoolean("sleepyEyesEnabled", false),
+                        coldBreathFx = co.optBoolean("coldBreathFx", false),
+                        headGamchaEnabled = co.optBoolean("headGamchaEnabled", false),
+                        mehndiHandsEnabled = co.optBoolean("mehndiHandsEnabled", false),
+                        bandageEnabled = co.optBoolean("bandageEnabled", false),
+                        redNoseEnabled = co.optBoolean("redNoseEnabled", false),
+                        facialHairColorHex = co.optString("facialHairColorHex", "").takeIf { it.isNotBlank() }?.let { safeHex(it, "#1E1B4B") } ?: "",
+                        softCelShading = co.optBoolean("softCelShading", true)
                     )
                 )
             }
@@ -1140,6 +1452,26 @@ object StudioJsonCodec {
                     voiceSpace = VoiceSpacePreset.fromId(obj.optString("voiceSpace", "none")),
                     hookBadgeText = obj.optString("hookBadgeText", "").take(36),
                     hookCountdownEnabled = obj.optBoolean("hookCountdownEnabled", false),
+                    festiveDecor = FestiveDecorEffect.fromId(obj.optString("festiveDecor", "none")),
+                    cinemaLetterbox = obj.optBoolean("cinemaLetterbox", false),
+                    showSceneCounter = obj.optBoolean("showSceneCounter", false),
+                    autoEmojiSubtitle = obj.optBoolean("autoEmojiSubtitle", false),
+                    characterRimLight = obj.optBoolean("characterRimLight", false),
+                    dualFaceOffMode = obj.optBoolean("dualFaceOffMode", false),
+                    lightRayEffect = LightRayEffect.fromId(obj.optString("lightRayEffect", "none")),
+                    weatherIntensity = obj.optDouble("weatherIntensity", 0.85).toFloat().coerceIn(0.25f, 1.8f),
+                    stampBadgeText = obj.optString("stampBadgeText", "").take(24),
+                    emojiRain = EmojiRainEffect.fromId(obj.optString("emojiRain", "none")),
+                    speechBubbleStyle = SpeechBubbleStyle.fromId(obj.optString("speechBubbleStyle", "classic")),
+                    namePlateText = obj.optString("namePlateText", "").take(42),
+                    playbackSpeed = obj.optDouble("playbackSpeed", 1.0).toFloat().coerceIn(0.55f, 1.6f),
+                    autoShotRhythm = obj.optBoolean("autoShotRhythm", false),
+                    colorWarmth = obj.optDouble("colorWarmth", 0.0).toFloat().coerceIn(-1f, 1f),
+                    vignetteStrength = obj.optDouble("vignetteStrength", 0.0).toFloat().coerceIn(0f, 1f),
+                    footstepDustEnabled = obj.optBoolean("footstepDustEnabled", true),
+                    autoLookAtSpeaker = obj.optBoolean("autoLookAtSpeaker", true),
+                    listenerNodEnabled = obj.optBoolean("listenerNodEnabled", true),
+                    breezeMotionEnabled = obj.optBoolean("breezeMotionEnabled", true),
                     timedSfxCues = obj.optJSONArray("timedSfxCues")?.let { arr ->
                         buildList {
                             for (k in 0 until arr.length()) {

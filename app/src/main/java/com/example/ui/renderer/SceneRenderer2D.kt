@@ -30,18 +30,25 @@ import com.example.data.model.BackgroundTheme
 import com.example.data.model.CameraAngle
 import com.example.data.model.CameraMove
 import com.example.data.model.CharacterAction
+import com.example.data.model.CharacterAuraEffect
 import com.example.data.model.CharacterEntryStyle
 import com.example.data.model.CharacterShape
 import com.example.data.model.CinemaFilter
 import com.example.data.model.ClothingStyle
 import com.example.data.model.CustomCostumeConfig
+import com.example.data.model.EmojiRainEffect
 import com.example.data.model.EmotionType
+import com.example.data.model.EyeGazeDirection
 import com.example.data.model.FacialHairStyle
+import com.example.data.model.FestiveDecorEffect
+import com.example.data.model.FootwearStyle
 import com.example.data.model.FrameOverlay
 import com.example.data.model.HairStyle
 import com.example.data.model.HeldProp
 import com.example.data.model.ImpactEffect
+import com.example.data.model.LightRayEffect
 import com.example.data.model.PropType
+import com.example.data.model.SpeechBubbleStyle
 import com.example.data.model.ReactionSticker
 import com.example.data.model.RigJoint
 import com.example.data.model.SceneCharacter
@@ -104,14 +111,23 @@ object SceneRenderer2D {
         showSubtitle: Boolean = true,
         subtitleSizeSp: Float = 18f,
         density: Float = 2.5f,
-        voiceAmplitude: Float = -1f
+        voiceAmplitude: Float = -1f,
+        sceneIndex: Int = 0,
+        totalScenes: Int = 0
     ) {
         if (width <= 1f || height <= 1f) return
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
         val clampedProgress = progress.coerceIn(0f, 1f)
+        val effTime = timeSec * scene.playbackSpeed.coerceIn(0.55f, 1.6f)
 
-        // Camera transformation (CameraAngle framing + CameraMove motion)
-        val angle = scene.cameraAngle
+        // Camera transformation (CameraAngle framing + optional auto multi-shot rhythm + CameraMove motion)
+        val angle = if (scene.autoShotRhythm) {
+            when {
+                clampedProgress < 0.34f -> CameraAngle.WIDE_ESTABLISHING
+                clampedProgress < 0.68f -> CameraAngle.MEDIUM_SHOT
+                else -> CameraAngle.CLOSE_UP
+            }
+        } else scene.cameraAngle
         val angleScale = angle.baseScale.coerceIn(0.88f, 1.6f)
         val extraTiltScale = if (angle.tiltDeg != 0f) 1.12f else 1.0f
         val moveScale = when (scene.cameraMove) {
@@ -256,9 +272,25 @@ object SceneRenderer2D {
             drawBackgroundLife(canvas, width, height, scene.backgroundLife, timeSec, paint)
         }
 
+        // 2.85 Bangladeshi Festive & Seasonal Decor Overlay
+        if (scene.festiveDecor != FestiveDecorEffect.NONE) {
+            drawFestiveDecor(canvas, width, height, scene.festiveDecor, timeSec, paint)
+        }
+
+        // 2.9 Dual Face-Off VS Frame Divider
+        if (scene.dualFaceOffMode) {
+            drawDualFaceOffFrame(canvas, width, height, paint)
+        }
+
         // 3. Cartoon Characters sorted by zOrder, with flip, speaker spotlight ring & audio-synced lip-sync
         val activeSpeaker = scene.speakerName.trim()
         val orderedChars = scene.characters.withIndex().sortedBy { it.value.zOrder }
+        val activeSpeakerChar = if (activeSpeaker.isNotBlank() && scene.characters.size >= 2) {
+            scene.characters.firstOrNull { it.name.trim().equals(activeSpeaker, ignoreCase = true) }
+        } else null
+        val activeSpeakerX = activeSpeakerChar?.let { ch ->
+            if (ch.endX != null) ch.x + (ch.endX - ch.x) * clampedProgress else ch.x
+        }
         var stickerAnchorX = width * 0.58f
         var stickerAnchorY = height * 0.36f
         orderedChars.forEach { (idx, character) ->
@@ -301,6 +333,24 @@ object SceneRenderer2D {
                 paint.style = Paint.Style.FILL
             }
             val charAmp = if (isSpeaker) voiceAmplitude else -1f
+            // Rim-Light Halo & Soft Floor Reflection
+            if (scene.characterRimLight) {
+                val safeSc = if (movedChar.scale.isFinite()) movedChar.scale.coerceIn(0.2f, 2.5f) else 1.0f
+                val hCx = movedChar.x * width
+                val hCy = movedChar.y * height - height * 0.04f * safeSc
+                val hR = (minOf(width, height) * 0.19f * safeSc).coerceAtLeast(10f)
+                paint.style = Paint.Style.FILL
+                paint.shader = RadialGradient(
+                    hCx, hCy, hR,
+                    intArrayOf(Color.argb(95, 254, 240, 138), Color.argb(40, 34, 211, 238), Color.argb(0, 34, 211, 238)),
+                    null, Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(hCx, hCy, hR, paint)
+                paint.shader = null
+                val reflY = movedChar.y * height + height * 0.16f * safeSc
+                paint.color = Color.argb(52, 226, 232, 240)
+                canvas.drawOval(hCx - hR * 0.42f, reflY - hR * 0.10f, hCx + hR * 0.42f, reflY + hR * 0.10f, paint)
+            }
             // Entry / Exit Motion Animation
             val entryT = (clampedProgress / 0.28f).coerceIn(0f, 1f)
             val entryEase = 1f - (1f - entryT) * (1f - entryT)
@@ -327,10 +377,16 @@ object SceneRenderer2D {
                 h = height,
                 c = movedChar,
                 index = idx,
-                timeSec = timeSec,
+                timeSec = effTime,
                 paint = paint,
                 voiceAmplitude = charAmp,
-                autoMicroMotion = scene.autoMicroMotion
+                autoMicroMotion = scene.autoMicroMotion,
+                footstepDustEnabled = scene.footstepDustEnabled,
+                autoLookAtSpeaker = scene.autoLookAtSpeaker,
+                listenerNodEnabled = scene.listenerNodEnabled,
+                breezeMotionEnabled = scene.breezeMotionEnabled,
+                speakerX = activeSpeakerX,
+                isActiveSpeaker = isSpeaker
             )
             canvas.restore()
         }
@@ -368,8 +424,14 @@ object SceneRenderer2D {
             weather = scene.weatherEffect,
             emotion = scene.emotion,
             timeSec = timeSec,
-            paint = paint
+            paint = paint,
+            intensity = scene.weatherIntensity
         )
+
+        // 3.55 Cinematic Light Rays & Lens Flare
+        if (scene.lightRayEffect != LightRayEffect.NONE) {
+            drawLightRays(canvas, width, height, scene.lightRayEffect, timeSec, paint)
+        }
 
         // 3.6 Time-of-Day Lighting Preset Overlay
         drawTimeOfDayLighting(canvas, width, height, scene.timeOfDay, paint)
@@ -440,7 +502,8 @@ object SceneRenderer2D {
                 anchorX = sp.x * width,
                 anchorY = (sp.y * height - minOf(width, height) * 0.14f * sp.scale).coerceAtLeast(height * 0.16f),
                 text = bubbleText.take(86),
-                paint = paint
+                paint = paint,
+                bubbleStyle = scene.speechBubbleStyle
             )
         }
 
@@ -453,7 +516,9 @@ object SceneRenderer2D {
                 } else {
                     append(scene.narration)
                 }
-            }.trim()
+            }.trim().let { base ->
+                if (scene.autoEmojiSubtitle && base.isNotEmpty()) "$base ${emotionEmoji(scene.emotion)}" else base
+            }
             if (subtitleText.isNotEmpty()) {
                 drawSubtitleBox(
                     canvas = canvas,
@@ -502,6 +567,31 @@ object SceneRenderer2D {
         // 7. Animated Time-Jump / Chapter Divider Card (opening 0.0 -> 0.42 of scene)
         if (scene.timeJumpCardText.isNotBlank() && clampedProgress < 0.44f) {
             drawTimeJumpCard(canvas, width, height, scene.timeJumpCardText, clampedProgress / 0.44f, paint)
+        }
+
+        // 7.5 Custom Rubber Stamp / Badge Overlay (top-right)
+        if (scene.stampBadgeText.isNotBlank()) {
+            drawStampBadge(canvas, width, height, scene.stampBadgeText, clampedProgress, paint)
+        }
+
+        // 7.6 Emoji / Rose Petal Rain Particles
+        if (scene.emojiRain != EmojiRainEffect.NONE) {
+            drawEmojiRain(canvas, width, height, scene.emojiRain, effTime, paint)
+        }
+
+        // 7.7 Animated Character Name-Plate Lower-Third
+        if (scene.namePlateText.isNotBlank() && clampedProgress < 0.72f) {
+            drawNamePlate(canvas, width, height, scene.namePlateText, (clampedProgress / 0.72f).coerceIn(0f, 1f), paint)
+        }
+
+        // 7.8 Scene-Level Color Warmth & Vignette Sliders
+        if (abs(scene.colorWarmth) > 0.02f || scene.vignetteStrength > 0.02f) {
+            drawWarmthAndVignette(canvas, width, height, scene.colorWarmth, scene.vignetteStrength, paint)
+        }
+
+        // 8. Cinema Letterbox (21:9 bars) & Scene Counter Slate
+        if (scene.cinemaLetterbox || scene.showSceneCounter) {
+            drawCinemaLetterboxAndCounter(canvas, width, height, scene.cinemaLetterbox, scene.showSceneCounter, sceneIndex, totalScenes, scene.order, paint)
         }
 
         canvas.restore()
@@ -1029,11 +1119,18 @@ object SceneRenderer2D {
         anchorX: Float,
         anchorY: Float,
         text: String,
-        paint: Paint
+        paint: Paint,
+        bubbleStyle: SpeechBubbleStyle = SpeechBubbleStyle.CLASSIC
     ) {
         val textSize = (minOf(w, h) * 0.036f).coerceIn(14f, 34f)
+        val isNeon = bubbleStyle == SpeechBubbleStyle.NEON_TECH
+        val isShout = bubbleStyle == SpeechBubbleStyle.SHOUT_SPIKY
         val tp = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.parseColor("#0F172A")
+            color = when {
+                isNeon -> Color.parseColor("#67E8F9")
+                isShout -> Color.parseColor("#7F1D1D")
+                else -> Color.parseColor("#0F172A")
+            }
             this.textSize = textSize
             typeface = studioTypeface(true)
         }
@@ -1047,21 +1144,68 @@ object SceneRenderer2D {
         val bh = (layout.height + 24f).coerceAtLeast(44f)
         val bx = (anchorX - bw / 2f).coerceIn(16f, w - bw - 16f)
         val by = (anchorY - bh - 22f).coerceIn(h * 0.10f, h - bh - 36f)
-        paint.style = Paint.Style.FILL
-        paint.color = Color.WHITE
-        canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 22f, 22f, paint)
-        val tail = Path().apply {
-            val tx = anchorX.coerceIn(bx + 24f, bx + bw - 24f)
-            moveTo(tx - 10f, by + bh - 2f)
-            lineTo(tx, by + bh + 18f)
-            lineTo(tx + 10f, by + bh - 2f)
-            close()
+        val prevEffect = paint.pathEffect
+
+        when (bubbleStyle) {
+            SpeechBubbleStyle.SHOUT_SPIKY -> {
+                val cx = bx + bw / 2f
+                val cy = by + bh / 2f
+                val spike = Path()
+                val pts = 18
+                for (i in 0 until pts) {
+                    val a = i * (2.0 * PI / pts)
+                    val mult = if (i % 2 == 0) 1.24f else 0.96f
+                    val px = cx + cos(a).toFloat() * (bw * 0.56f * mult)
+                    val py = cy + sin(a).toFloat() * (bh * 0.58f * mult)
+                    if (i == 0) spike.moveTo(px, py) else spike.lineTo(px, py)
+                }
+                spike.close()
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#FEF08A")
+                canvas.drawPath(spike, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3.6f
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawPath(spike, paint)
+            }
+            SpeechBubbleStyle.WHISPER_DASHED -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(235, 241, 245, 249)
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 24f, 24f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.8f
+                paint.color = Color.parseColor("#64748B")
+                paint.pathEffect = android.graphics.DashPathEffect(floatArrayOf(10f, 8f), 0f)
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 24f, 24f, paint)
+                paint.pathEffect = prevEffect
+            }
+            SpeechBubbleStyle.NEON_TECH -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(230, 11, 18, 36)
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 14f, 14f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3.2f
+                paint.color = Color.parseColor("#22D3EE")
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 14f, 14f, paint)
+            }
+            SpeechBubbleStyle.CLASSIC -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.WHITE
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 22f, 22f, paint)
+                val tail = Path().apply {
+                    val tx = anchorX.coerceIn(bx + 24f, bx + bw - 24f)
+                    moveTo(tx - 10f, by + bh - 2f)
+                    lineTo(tx, by + bh + 18f)
+                    lineTo(tx + 10f, by + bh - 2f)
+                    close()
+                }
+                canvas.drawPath(tail, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                paint.color = Color.parseColor("#0F172A")
+                canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 22f, 22f, paint)
+            }
         }
-        canvas.drawPath(tail, paint)
-        paint.style = Paint.Style.STROKE
-        paint.strokeWidth = 3f
-        paint.color = Color.parseColor("#0F172A")
-        canvas.drawRoundRect(RectF(bx, by, bx + bw, by + bh), 22f, 22f, paint)
         paint.style = Paint.Style.FILL
         canvas.save()
         canvas.translate(bx + 18f, by + 12f)
@@ -1476,7 +1620,8 @@ object SceneRenderer2D {
         channelName: String = "",
         channelTagline: String = "সাবস্ক্রাইব করে পাশে থাকুন!",
         templateId: String = "classic_cinema",
-        showSubscribeCta: Boolean = true
+        showSubscribeCta: Boolean = true,
+        outroQuoteText: String = ""
     ) {
         if (width <= 1f || height <= 1f) return
         val p = progress.coerceIn(0f, 1f)
@@ -1553,7 +1698,7 @@ object SceneRenderer2D {
 
         // Animated Subscribe / Like Call-to-Action pill button
         if (showSubscribeCta || templateId == "youtube_sub") {
-            val pulse = 0.96f + 0.06f * sin(p * 14f).toFloat()
+            val pulse = 0.96f + 0.06f * sin(p * 14f)
             val ctaText = channelTagline.ifBlank { "লাইক ও সাবস্ক্রাইব করুন!" }.take(38)
             val ctaPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                 color = Color.argb((255 * alpha).toInt(), 255, 255, 255)
@@ -1567,6 +1712,27 @@ object SceneRenderer2D {
             paint.color = Color.argb((235 * alpha).toInt(), 220, 38, 38)
             canvas.drawRoundRect(RectF(cx - cw / 2f, ctaCy - ch / 2f, cx + cw / 2f, ctaCy + ch / 2f), ch / 2f, ch / 2f, paint)
             canvas.drawText(ctaText, cx, ctaCy + ctaPaint.textSize * 0.34f, ctaPaint)
+        }
+
+        // Optional Moral / Ending Quote Box
+        val quoteClean = outroQuoteText.trim().take(90)
+        if (quoteClean.isNotEmpty()) {
+            val qp = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.argb((240 * alpha).toInt(), 254, 240, 138)
+                textSize = (minDim * 0.030f).coerceIn(12f, 24f)
+                typeface = studioTypeface(false)
+            }
+            val ql = StaticLayout.Builder.obtain("“$quoteClean”", 0, quoteClean.length + 2, qp, (width * 0.78f).toInt().coerceAtLeast(160))
+                .setAlignment(Layout.Alignment.ALIGN_CENTER)
+                .setMaxLines(2)
+                .build()
+            val qTop = cy - minDim * 0.25f + driftY - ql.height * 0.5f
+            paint.color = Color.argb((140 * alpha).toInt(), 15, 23, 42)
+            canvas.drawRoundRect(cx - width * 0.42f, qTop - 10f, cx + width * 0.42f, qTop + ql.height + 10f, 14f, 14f, paint)
+            canvas.save()
+            canvas.translate(cx - width * 0.39f, qTop)
+            ql.draw(canvas)
+            canvas.restore()
         }
 
         if (alpha < 1f) {
@@ -1786,14 +1952,18 @@ object SceneRenderer2D {
         weather: WeatherEffect,
         emotion: EmotionType,
         timeSec: Float,
-        paint: Paint
+        paint: Paint,
+        intensity: Float = 1.0f
     ) {
+        val scale = intensity.coerceIn(0.25f, 1.8f)
         when (weather) {
             WeatherEffect.RAIN -> {
-                paint.color = Color.argb(125, 186, 230, 253)
+                val dropCount = (42 * scale).toInt().coerceIn(10, 90)
+                val rippleCount = (6 * scale).toInt().coerceIn(2, 12)
+                paint.color = Color.argb((125 * scale.coerceAtMost(1.35f)).toInt().coerceIn(60, 190), 186, 230, 253)
                 paint.strokeWidth = (w * 0.003f).coerceIn(1.5f, 3.2f)
                 paint.strokeCap = Paint.Cap.ROUND
-                for (i in 0 until 42) {
+                for (i in 0 until dropCount) {
                     val speed = 1.65f + (i % 4) * 0.28f
                     val seedX = ((i * 0.173f) % 1f)
                     val prog = ((i * 0.29f + timeSec * speed) % 1.25f)
@@ -1806,7 +1976,7 @@ object SceneRenderer2D {
                 paint.style = Paint.Style.STROKE
                 paint.color = Color.argb(85, 224, 242, 254)
                 val gy = h * 0.78f
-                for (r in 0 until 6) {
+                for (r in 0 until rippleCount) {
                     val rp = (timeSec * 1.4f + r * 0.37f) % 1f
                     val cx = ((r * 0.19f + 0.08f) % 0.92f) * w
                     val rw = w * 0.03f * (0.4f + rp)
@@ -1817,7 +1987,8 @@ object SceneRenderer2D {
                 paint.alpha = 255
             }
             WeatherEffect.FIREFLIES -> {
-                for (i in 0 until 20) {
+                val count = (20 * scale).toInt().coerceIn(5, 42)
+                for (i in 0 until count) {
                     val s = i * 1.73f
                     val fx = (((i * 0.137f) + sin(timeSec * 0.55f + s) * 0.08f) % 1f + 1f) % 1f * w
                     val fy = (((0.18f + (i % 7) * 0.095f) + cos(timeSec * 0.7f + s) * 0.05f)) * h
@@ -1836,7 +2007,8 @@ object SceneRenderer2D {
                     Color.parseColor("#EA580C"),
                     Color.parseColor("#65A30D")
                 )
-                for (i in 0 until 18) {
+                val count = (18 * scale).toInt().coerceIn(5, 36)
+                for (i in 0 until count) {
                     val s = i * 1.91f
                     val lx = (((i * 0.13f + timeSec * (0.06f + (i % 3) * 0.02f)) % 1.15f) - 0.05f) * w
                     val ly = (((i * 0.16f + timeSec * (0.14f + (i % 4) * 0.03f)) % 1.10f) - 0.05f) * h + sin(timeSec * 2.2f + s) * 14f
@@ -1858,7 +2030,8 @@ object SceneRenderer2D {
                     Color.parseColor("#38BDF8"),
                     Color.parseColor("#A78BFA")
                 )
-                for (i in 0 until 9) {
+                val count = (9 * scale).toInt().coerceIn(3, 18)
+                for (i in 0 until count) {
                     val s = i * 2.31f
                     val bx = (((i * 0.19f + sin(timeSec * 0.65f + s) * 0.14f) % 1f) + 1f) % 1f * w
                     val by = (0.20f + (i % 5) * 0.13f + cos(timeSec * 1.1f + s) * 0.07f) * h
@@ -1878,8 +2051,9 @@ object SceneRenderer2D {
                 paint.alpha = 255
             }
             WeatherEffect.SNOW -> {
-                paint.color = Color.argb(200, 241, 245, 249)
-                for (i in 0 until 34) {
+                val count = (34 * scale).toInt().coerceIn(8, 70)
+                paint.color = Color.argb((200 * scale.coerceAtMost(1.2f)).toInt().coerceIn(110, 240), 241, 245, 249)
+                for (i in 0 until count) {
                     val s = i * 1.19f
                     val sx = (((i * 0.091f) + sin(timeSec * 0.9f + s) * 0.03f) % 1f + 1f) % 1f * w
                     val sy = ((i * 0.14f + timeSec * (0.18f + (i % 3) * 0.05f)) % 1.05f) * h
@@ -1888,12 +2062,14 @@ object SceneRenderer2D {
                 }
             }
             WeatherEffect.MIST -> {
-                for (band in 0 until 3) {
-                    val my = h * (0.52f + band * 0.12f)
+                val mistAlpha = (48 * scale).toInt().coerceIn(18, 92)
+                val bands = (3 * scale.coerceIn(0.6f, 1.6f)).toInt().coerceIn(2, 5)
+                for (band in 0 until bands) {
+                    val my = h * (0.48f + band * 0.11f)
                     val drift = sin(timeSec * (0.35f + band * 0.12f) + band * 2f) * w * 0.08f
                     paint.shader = LinearGradient(
                         drift, my, w + drift, my + h * 0.14f,
-                        intArrayOf(Color.argb(0, 226, 232, 240), Color.argb(48, 226, 232, 240), Color.argb(0, 226, 232, 240)),
+                        intArrayOf(Color.argb(0, 226, 232, 240), Color.argb(mistAlpha, 226, 232, 240), Color.argb(0, 226, 232, 240)),
                         floatArrayOf(0f, 0.5f, 1f),
                         Shader.TileMode.CLAMP
                     )
@@ -1909,7 +2085,8 @@ object SceneRenderer2D {
                     Color.parseColor("#EC4899"),
                     Color.parseColor("#10B981")
                 )
-                for (i in 0 until 26) {
+                val count = (26 * scale).toInt().coerceIn(8, 52)
+                for (i in 0 until count) {
                     val s = i * 2.13f
                     val cx = (((i * 0.11f) + sin(timeSec * 1.4f + s) * 0.04f) % 1f + 1f) % 1f * w
                     val cy = ((i * 0.17f + timeSec * (0.28f + (i % 3) * 0.08f)) % 1.05f) * h
@@ -2046,9 +2223,15 @@ object SceneRenderer2D {
         voiceAmplitude: Float = -1f,
         showBoneOverlay: Boolean = false,
         activeJoint: RigJoint? = null,
-        autoMicroMotion: Boolean = true
+        autoMicroMotion: Boolean = true,
+        footstepDustEnabled: Boolean = true,
+        autoLookAtSpeaker: Boolean = true,
+        listenerNodEnabled: Boolean = true,
+        breezeMotionEnabled: Boolean = true,
+        speakerX: Float? = null,
+        isActiveSpeaker: Boolean = true
     ) {
-        val baseSize = explicitBaseSize ?: (minOf(w, h) * 0.16f * c.scale)
+        val baseSize = (explicitBaseSize ?: (minOf(w, h) * 0.16f * c.scale)) * c.heightScale.coerceIn(0.78f, 1.22f)
         val phase = timeSec * 3.8f + index * 1.7f
         val walkDx = if (explicitCenterX == null) {
             when (c.action) {
@@ -2070,9 +2253,10 @@ object SceneRenderer2D {
             else -> idleBreath
         }
 
+        val shiverDx = if (c.action == CharacterAction.SHIVER) sin(timeSec * 42f) * baseSize * 0.014f else 0f
         val voiceNodY = if (autoMicroMotion && voiceAmplitude > 0.08f) -sin(timeSec * 16f) * baseSize * 0.038f * voiceAmplitude.coerceIn(0f, 1f) else 0f
         val baseY = explicitCenterY ?: (h * c.y)
-        val cx = (explicitCenterX ?: (w * c.x)) + walkDx
+        val cx = (explicitCenterX ?: (w * c.x)) + walkDx + shiverDx
         val cy = baseY + bobY + voiceNodY
         val primary = parseHex(c.colorHex, Color.parseColor("#22D3EE"))
         val secondary = parseHex(c.secondaryColorHex, Color.parseColor("#F59E0B"))
@@ -2107,11 +2291,21 @@ object SceneRenderer2D {
             drawEmotionFxBubble(canvas, baseSize, c.emotion, c.action == CharacterAction.TALK || voiceAmplitude > 0.12f, timeSec, index, paint)
         }
 
+        // Character Anime Aura behind body
+        if (c.auraEffect != CharacterAuraEffect.NONE) {
+            drawCharacterAura(canvas, baseSize, c.auraEffect, timeSec, paint)
+        }
+
+        // Footstep Dust puffs during walk/run
+        if (footstepDustEnabled && (c.action == CharacterAction.WALK || c.action == CharacterAction.RUN)) {
+            drawFootstepDust(canvas, baseSize, timeSec, paint)
+        }
+
         when (c.shape) {
             CharacterShape.HUMAN -> {
                 val rig = c.rig
                 val costume = c.costume
-                val sw = rig.shoulderWidth.coerceIn(0.8f, 1.35f)
+                val sw = (rig.shoulderWidth.coerceIn(0.8f, 1.35f) * c.bodyBuild.widthScale).coerceIn(0.75f, 1.50f)
                 val ll = rig.limbLength.coerceIn(0.8f, 1.3f)
                 val hs = rig.headScale.coerceIn(0.8f, 1.3f)
                 val deg = (PI / 180.0).toFloat()
@@ -2174,22 +2368,73 @@ object SceneRenderer2D {
                 canvas.drawLine(rHipX, hipY, rKneeX, rKneeY, paint)
                 canvas.drawLine(rKneeX, rKneeY, rFootX, rFootY, paint)
                 paint.strokeWidth = legW
-                paint.color = if (c.clothingStyle == ClothingStyle.PANJABI) Color.parseColor("#E2E8F0") else Color.parseColor("#243447")
+                paint.color = when (c.clothingStyle) {
+                    ClothingStyle.PANJABI, ClothingStyle.JUBBA_IMAM, ClothingStyle.DOCTOR_APRON -> Color.parseColor("#E2E8F0")
+                    ClothingStyle.LUNGI_FOTUA -> Color.parseColor("#0F766E")
+                    ClothingStyle.POLICE_UNIFORM -> Color.parseColor("#1E3A5F")
+                    ClothingStyle.SALWAR_KAMEEZ -> secondary
+                    else -> Color.parseColor("#243447")
+                }
                 canvas.drawLine(lHipX, hipY, lKneeX, lKneeY, paint)
                 canvas.drawLine(lKneeX, lKneeY, lFootX, lFootY, paint)
                 canvas.drawLine(rHipX, hipY, rKneeX, rKneeY, paint)
                 canvas.drawLine(rKneeX, rKneeY, rFootX, rFootY, paint)
                 paint.style = Paint.Style.FILL
-                // Cartoon Shoes with crisp outline & white sole trim
+                // Traditional & Modern Footwear (barefoot, sandals, school shoes, nagra, sneakers)
                 listOf(lFootX to lFootY, rFootX to rFootY).forEach { (fx, fy) ->
                     val shW = baseSize * 0.115f
                     val shH = baseSize * 0.068f
-                    paint.color = outlineCol
-                    canvas.drawOval(fx - shW - 2f, fy - shH * 0.6f - 2f, fx + shW * 1.15f + 2f, fy + shH + 2f, paint)
-                    paint.color = secondary
-                    canvas.drawOval(fx - shW, fy - shH * 0.6f, fx + shW * 1.15f, fy + shH, paint)
-                    paint.color = Color.parseColor("#F8FAFC")
-                    canvas.drawRoundRect(fx - shW * 0.92f, fy + shH * 0.45f, fx + shW * 1.05f, fy + shH * 0.92f, 4f, 4f, paint)
+                    when (c.footwear) {
+                        FootwearStyle.BAREFOOT -> {
+                            paint.color = outlineCol
+                            canvas.drawOval(fx - shW * 0.92f - 1.5f, fy - shH * 0.45f - 1.5f, fx + shW * 1.02f + 1.5f, fy + shH * 0.65f + 1.5f, paint)
+                            paint.color = skinColor
+                            canvas.drawOval(fx - shW * 0.92f, fy - shH * 0.45f, fx + shW * 1.02f, fy + shH * 0.65f, paint)
+                        }
+                        FootwearStyle.SANDALS -> {
+                            paint.color = outlineCol
+                            canvas.drawOval(fx - shW * 0.95f - 1.5f, fy - shH * 0.42f - 1.5f, fx + shW * 1.05f + 1.5f, fy + shH * 0.65f + 1.5f, paint)
+                            paint.color = skinColor
+                            canvas.drawOval(fx - shW * 0.90f, fy - shH * 0.40f, fx + shW * 1.00f, fy + shH * 0.55f, paint)
+                            paint.color = Color.parseColor("#78350F")
+                            canvas.drawRoundRect(fx - shW, fy + shH * 0.35f, fx + shW * 1.08f, fy + shH * 0.85f, 3f, 3f, paint)
+                            paint.style = Paint.Style.STROKE
+                            paint.strokeWidth = 3f
+                            canvas.drawLine(fx - shW * 0.35f, fy - shH * 0.15f, fx + shW * 0.45f, fy + shH * 0.38f, paint)
+                            paint.style = Paint.Style.FILL
+                        }
+                        FootwearStyle.SCHOOL_SHOES -> {
+                            paint.color = Color.parseColor("#F8FAFC")
+                            canvas.drawRect(fx - shW * 0.58f, fy - shH * 1.15f, fx + shW * 0.58f, fy - shH * 0.25f, paint)
+                            paint.color = outlineCol
+                            canvas.drawOval(fx - shW, fy - shH * 0.55f, fx + shW * 1.12f, fy + shH * 0.95f, paint)
+                        }
+                        FootwearStyle.NAGRA -> {
+                            paint.color = Color.parseColor("#B45309")
+                            val nagra = Path().apply {
+                                moveTo(fx - shW, fy + shH * 0.8f)
+                                lineTo(fx - shW * 0.7f, fy - shH * 0.5f)
+                                lineTo(fx + shW * 0.7f, fy - shH * 0.2f)
+                                quadTo(fx + shW * 1.38f, fy - shH * 0.95f, fx + shW * 1.45f, fy - shH * 0.25f)
+                                lineTo(fx + shW * 1.1f, fy + shH * 0.85f)
+                                close()
+                            }
+                            canvas.drawPath(nagra, paint)
+                            paint.style = Paint.Style.STROKE
+                            paint.strokeWidth = 2f
+                            paint.color = Color.parseColor("#FDE047")
+                            canvas.drawPath(nagra, paint)
+                            paint.style = Paint.Style.FILL
+                        }
+                        FootwearStyle.SNEAKERS -> {
+                            paint.color = outlineCol
+                            canvas.drawOval(fx - shW - 2f, fy - shH * 0.6f - 2f, fx + shW * 1.15f + 2f, fy + shH + 2f, paint)
+                            paint.color = secondary
+                            canvas.drawOval(fx - shW, fy - shH * 0.6f, fx + shW * 1.15f, fy + shH, paint)
+                            paint.color = Color.parseColor("#F8FAFC")
+                            canvas.drawRoundRect(fx - shW * 0.92f, fy + shH * 0.45f, fx + shW * 1.05f, fy + shH * 0.92f, 4f, 4f, paint)
+                        }
+                    }
                 }
 
                 // Upper body pivot at hip center so torso leans cleanly
@@ -2198,41 +2443,145 @@ object SceneRenderer2D {
                 canvas.rotate(rig.torsoLean)
                 canvas.translate(0f, -hipY)
 
-                // Back long hair layer (rotated with head)
-                if (c.hairStyle == HairStyle.LONG) {
+                val listenerNodDeg = if (listenerNodEnabled && !isActiveSpeaker && speakerX != null) {
+                    sin(timeSec * 2.2f + index) * 4.0f
+                } else 0f
+                val breezeSway = if (breezeMotionEnabled) sin(timeSec * 1.9f + index * 0.9f) * baseSize * 0.045f else 0f
+                // Back long/braided/hijab/long_curly hair layer (rotated with head)
+                if (c.hairStyle == HairStyle.LONG || c.hairStyle == HairStyle.BRAIDED || c.hairStyle == HairStyle.HIJAB || c.hairStyle == HairStyle.LONG_CURLY) {
                     canvas.save()
                     canvas.translate(0f, -baseSize * 0.10f)
-                    canvas.rotate(rig.headTilt)
+                    canvas.rotate(rig.headTilt + listenerNodDeg + if (c.shoulderBreathEnabled && autoMicroMotion) sin(timeSec * 0.7f + index) * 2.4f else 0f)
                     canvas.translate(0f, baseSize * 0.10f)
-                    paint.color = hairColor
-                    canvas.drawRoundRect(
-                        -baseSize * 0.36f * hs, -baseSize * 0.42f * hs,
-                        baseSize * 0.36f * hs, baseSize * 0.18f,
-                        baseSize * 0.18f, baseSize * 0.18f, paint
-                    )
+                    paint.color = if (c.hairStyle == HairStyle.HIJAB) secondary else hairColor
+                    if (c.hairStyle == HairStyle.BRAIDED) {
+                        canvas.drawRoundRect(
+                            -baseSize * 0.12f * hs + breezeSway * 0.4f, -baseSize * 0.25f * hs,
+                            baseSize * 0.12f * hs + breezeSway, baseSize * 0.28f,
+                            baseSize * 0.08f, baseSize * 0.08f, paint
+                        )
+                        // Braid ribbon tie
+                        paint.color = Color.parseColor("#EF4444")
+                        canvas.drawRoundRect(-baseSize * 0.14f + breezeSway * 0.7f, baseSize * 0.18f, baseSize * 0.14f + breezeSway * 0.7f, baseSize * 0.24f, 6f, 6f, paint)
+                    } else if (c.hairStyle == HairStyle.LONG_CURLY) {
+                        for (k in 0..3) {
+                            val kSway = breezeSway * (k / 3f)
+                            canvas.drawCircle(-baseSize * 0.28f * hs + kSway, -baseSize * 0.20f + k * baseSize * 0.11f, baseSize * 0.12f * hs, paint)
+                            canvas.drawCircle(baseSize * 0.28f * hs + kSway, -baseSize * 0.20f + k * baseSize * 0.11f, baseSize * 0.12f * hs, paint)
+                        }
+                    } else {
+                        canvas.drawRoundRect(
+                            -baseSize * 0.38f * hs + breezeSway * 0.35f, -baseSize * 0.44f * hs,
+                            baseSize * 0.38f * hs + breezeSway * 0.9f, baseSize * (if (c.hairStyle == HairStyle.HIJAB) 0.12f else 0.18f),
+                            baseSize * 0.18f, baseSize * 0.18f, paint
+                        )
+                    }
                     canvas.restore()
                 }
 
                 // Outfit body (with AI fabric shader, patterns, trims, belt & emblem)
                 drawHumanOutfit(canvas, baseSize, c.clothingStyle, primary, secondary, paint, sw, costume)
 
-                // Articulated FK Arms
+                // Neck & Chest Accessories (Tie, ID Card, Stethoscope, Necklace)
+                if (c.tieEnabled) {
+                    paint.color = Color.parseColor("#B91C1C")
+                    val tiePath = Path().apply {
+                        moveTo(-baseSize * 0.045f, -baseSize * 0.04f)
+                        lineTo(baseSize * 0.045f, -baseSize * 0.04f)
+                        lineTo(baseSize * 0.06f, baseSize * 0.28f)
+                        lineTo(0f, baseSize * 0.35f)
+                        lineTo(-baseSize * 0.06f, baseSize * 0.28f)
+                        close()
+                    }
+                    canvas.drawPath(tiePath, paint)
+                }
+                if (c.necklaceEnabled) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (baseSize * 0.025f).coerceAtLeast(2.2f)
+                    paint.color = Color.parseColor("#FBBF24")
+                    canvas.drawArc(-baseSize * 0.18f, -baseSize * 0.08f, baseSize * 0.18f, baseSize * 0.14f, 10f, 160f, false, paint)
+                    paint.style = Paint.Style.FILL
+                    canvas.drawCircle(0f, baseSize * 0.14f, baseSize * 0.042f, paint)
+                    paint.color = Color.parseColor("#DC2626")
+                    canvas.drawCircle(0f, baseSize * 0.14f, baseSize * 0.020f, paint)
+                }
+                if (c.idCardEnabled) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (baseSize * 0.018f).coerceAtLeast(1.8f)
+                    paint.color = Color.parseColor("#0EA5E9")
+                    canvas.drawLine(-baseSize * 0.10f, -baseSize * 0.05f, 0f, baseSize * 0.18f, paint)
+                    canvas.drawLine(baseSize * 0.10f, -baseSize * 0.05f, 0f, baseSize * 0.18f, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.WHITE
+                    canvas.drawRoundRect(-baseSize * 0.075f, baseSize * 0.17f, baseSize * 0.075f, baseSize * 0.29f, 4f, 4f, paint)
+                    paint.color = Color.parseColor("#0284C7")
+                    canvas.drawRect(-baseSize * 0.075f, baseSize * 0.17f, baseSize * 0.075f, baseSize * 0.205f, paint)
+                }
+                if (c.stethoscopeEnabled) {
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (baseSize * 0.028f).coerceAtLeast(2.4f)
+                    paint.color = Color.parseColor("#334155")
+                    canvas.drawArc(-baseSize * 0.19f, -baseSize * 0.07f, baseSize * 0.19f, baseSize * 0.20f, 0f, 180f, false, paint)
+                    canvas.drawLine(0f, baseSize * 0.20f, baseSize * 0.08f, baseSize * 0.30f, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.parseColor("#94A3B8")
+                    canvas.drawCircle(baseSize * 0.08f, baseSize * 0.31f, baseSize * 0.044f, paint)
+                }
+
+                // Articulated FK Arms with shoulder breathing & authentic Desi gestures
+                val shoulderLift = if (c.shoulderBreathEnabled && autoMicroMotion) sin(phase * 0.85f) * baseSize * 0.018f else 0f
                 val waveLiftDeg = when (c.action) {
                     CharacterAction.WAVE -> -95f + sin(phase * 2.8f) * 26f
                     CharacterAction.SURPRISED -> -118f + sin(phase * 4f) * 10f
                     CharacterAction.ANGRY_GESTURE -> -72f + sin(phase * 8f) * 22f
                     CharacterAction.CRY -> -108f + sin(phase * 2.2f) * 6f
                     CharacterAction.RUN -> -42f + sin(phase * 4.1f) * 38f
+                    CharacterAction.HEAD_HOLD_STRESS -> -138f + sin(phase * 2.0f) * 5f
+                    CharacterAction.POINT_WARNING -> -84f + sin(phase * 6.5f) * 10f
+                    CharacterAction.SALAM_SALUTE -> -128f
+                    CharacterAction.PLEAD_HANDS -> 100f - sin(phase * 2.4f) * 6f
+                    CharacterAction.HANDS_ON_HIPS -> -34f
+                    CharacterAction.SCRATCH_HEAD -> -148f + sin(phase * 7.0f) * 7f
+                    CharacterAction.PHONE_CALL -> 134f
+                    CharacterAction.WAVE_NO -> -90f + sin(phase * 7.2f) * 18f
+                    CharacterAction.BEATING_CHEST_CRY -> 82f - abs(sin(phase * 6.2f)) * 18f
+                    CharacterAction.CALL_RICKSHAW -> -138f + sin(phase * 3.0f) * 12f
+                    CharacterAction.PRAY_DUA -> 112f - sin(phase * 1.4f) * 4f
+                    CharacterAction.SIP_TEA -> 128f - sin(phase * 1.8f) * 10f
+                    CharacterAction.CLAP -> 88f - abs(sin(phase * 7.5f)) * 16f
+                    CharacterAction.SHY_LAUGH -> 124f - sin(phase * 5.0f) * 4f
+                    CharacterAction.STRETCH_YAWN -> -152f + sin(phase * 1.5f) * 6f
+                    CharacterAction.SHIVER -> 22f + sin(phase * 16.0f) * 6f
                     else -> 0f
                 }
-                val armColor = if (c.clothingStyle == ClothingStyle.SAREE) skinColor else primary
+                val armColor = when (c.clothingStyle) {
+                    ClothingStyle.SAREE, ClothingStyle.BRIDAL_LEHENGA -> skinColor
+                    ClothingStyle.DOCTOR_APRON, ClothingStyle.NURSE_UNIFORM -> Color.parseColor("#F8FAFC")
+                    ClothingStyle.POLICE_UNIFORM -> Color.parseColor("#3B82F6")
+                    ClothingStyle.FIRE_FIGHTER -> Color.parseColor("#DC2626")
+                    ClothingStyle.LAWYER_COAT -> Color.parseColor("#111827")
+                    ClothingStyle.SCHOOL, ClothingStyle.COLLEGE_STUDENT -> Color.WHITE
+                    else -> primary
+                }
                 val armUpper = baseSize * 0.23f * ll
                 val armLower = baseSize * 0.22f * ll
                 val lShX = -baseSize * 0.35f * sw
                 val rShX = baseSize * 0.35f * sw
-                val shY = baseSize * 0.02f
+                val shY = baseSize * 0.02f + shoulderLift
 
-                val lShAng = rig.leftShoulder * deg
+                val lLiftDeg = when (c.action) {
+                    CharacterAction.PLEAD_HANDS -> -100f + sin(phase * 2.4f) * 6f
+                    CharacterAction.HEAD_HOLD_STRESS -> 132f
+                    CharacterAction.HANDS_ON_HIPS -> 34f
+                    CharacterAction.BEATING_CHEST_CRY -> -82f + abs(sin(phase * 6.2f)) * 18f
+                    CharacterAction.PRAY_DUA -> -112f + sin(phase * 1.4f) * 4f
+                    CharacterAction.CLAP -> -88f + abs(sin(phase * 7.5f)) * 16f
+                    CharacterAction.SHY_LAUGH -> -124f + sin(phase * 5.0f) * 4f
+                    CharacterAction.STRETCH_YAWN -> 152f - sin(phase * 1.5f) * 6f
+                    CharacterAction.SHIVER -> -22f - sin(phase * 16.0f) * 6f
+                    else -> 0f
+                }
+                val lShAng = (rig.leftShoulder + lLiftDeg) * deg
                 val lElAng = lShAng + rig.leftElbow * deg
                 val lElX = lShX - sin(lShAng) * armUpper
                 val lElY = shY + cos(lShAng) * armUpper
@@ -2286,10 +2635,38 @@ object SceneRenderer2D {
                     paint.color = skinColor
                     canvas.drawCircle(hx, hy, handR, paint)
                     canvas.drawCircle(hx + thumbDir * handR * 0.65f, hy - handR * 0.15f, handR * 0.48f, paint)
+                    if (c.mehndiHandsEnabled) {
+                        paint.color = Color.parseColor("#9A3412")
+                        canvas.drawCircle(hx, hy, handR * 0.44f, paint)
+                        canvas.drawCircle(hx - handR * 0.42f, hy - handR * 0.36f, handR * 0.18f, paint)
+                        canvas.drawCircle(hx + handR * 0.42f, hy - handR * 0.36f, handR * 0.18f, paint)
+                        canvas.drawCircle(hx, hy + handR * 0.48f, handR * 0.18f, paint)
+                    }
                 }
 
-                // Held Character Prop in Right Hand (tea cup, phone, book, umbrella, walking stick)
-                if (c.heldProp != HeldProp.NONE) {
+                // Wrist Bangles (চুড়ি) & Watch (হাতঘড়ি)
+                if (c.banglesEnabled) {
+                    val bCols = intArrayOf(Color.parseColor("#EF4444"), Color.parseColor("#FBBF24"), Color.parseColor("#16A34A"))
+                    listOf(lHdX to lHdY, rHdX to rHdY).forEach { (hx, hy) ->
+                        bCols.forEachIndexed { bi, bc ->
+                            paint.color = bc
+                            canvas.drawCircle(hx, hy - baseSize * (0.045f + bi * 0.022f), baseSize * 0.056f, paint)
+                        }
+                    }
+                }
+                if (c.watchEnabled) {
+                    paint.color = Color.parseColor("#1E293B")
+                    canvas.drawRoundRect(lHdX - baseSize * 0.068f, lHdY - baseSize * 0.09f, lHdX + baseSize * 0.068f, lHdY - baseSize * 0.03f, 4f, 4f, paint)
+                    paint.color = Color.parseColor("#FBBF24")
+                    canvas.drawCircle(lHdX, lHdY - baseSize * 0.06f, baseSize * 0.030f, paint)
+                }
+
+                // Held Character Prop in Right Hand (tea cup, phone, book, umbrella, walking stick, etc.)
+                if (c.action == CharacterAction.PHONE_CALL) {
+                    drawHeldProp2D(canvas, rHdX, rHdY, baseSize, HeldProp.MOBILE_PHONE, paint)
+                } else if (c.action == CharacterAction.SIP_TEA) {
+                    drawHeldProp2D(canvas, rHdX, rHdY, baseSize, HeldProp.TEA_CUP, paint)
+                } else if (c.heldProp != HeldProp.NONE && c.heldProp != HeldProp.HEAD_BASKET) {
                     drawHeldProp2D(canvas, rHdX, rHdY, baseSize, c.heldProp, paint)
                 }
 
@@ -2305,7 +2682,7 @@ object SceneRenderer2D {
                 val headCenterY = neckY - baseSize * 0.28f * hs + (rig.headNod * 0.004f * baseSize)
                 canvas.save()
                 canvas.translate(0f, neckY)
-                canvas.rotate(rig.headTilt)
+                canvas.rotate(rig.headTilt + listenerNodDeg + if (c.shoulderBreathEnabled && autoMicroMotion) sin(timeSec * 0.7f + index) * 2.4f else 0f)
                 canvas.translate(0f, -neckY)
                 canvas.translate(0f, headCenterY)
                 canvas.scale(hs, hs)
@@ -2313,8 +2690,8 @@ object SceneRenderer2D {
 
                 val faceOutline = Color.parseColor("#231815")
                 val headCy = -baseSize * 0.36f
-                val headRx = baseSize * 0.305f
-                val headRy = baseSize * 0.335f
+                val headRx = baseSize * 0.305f * c.faceShape.widthScale
+                val headRy = baseSize * 0.335f * c.faceShape.heightScale
                 // Human-like Neck with subtle chin shadow
                 paint.color = faceOutline
                 canvas.drawRoundRect(-baseSize * 0.115f, -baseSize * 0.16f, baseSize * 0.115f, baseSize * 0.04f, 8f, 8f, paint)
@@ -2332,17 +2709,178 @@ object SceneRenderer2D {
                     paint.color = Color.argb(55, 160, 82, 45)
                     canvas.drawOval(ex - earR * 0.45f, headCy - earR * 0.45f, ex + earR * 0.45f, headCy + earR * 0.55f, paint)
                 }
-                // Sculpted Oval Cartoon Head with crisp outline & subtle forehead glow
-                paint.color = faceOutline
-                canvas.drawOval(-headRx - 2.6f, headCy - headRy - 2.6f, headRx + 2.6f, headCy + headRy + 2.6f, paint)
-                paint.color = skinColor
-                canvas.drawOval(-headRx, headCy - headRy, headRx, headCy + headRy, paint)
+                // Traditional Golden Earrings (ঝুমকা / দুল)
+                if (c.earringsEnabled) {
+                    listOf(-headRx * 0.98f, headRx * 0.98f).forEach { ex ->
+                        paint.color = Color.parseColor("#FBBF24")
+                        canvas.drawCircle(ex, headCy + earR * 1.15f, earR * 0.56f, paint)
+                        paint.color = Color.parseColor("#DC2626")
+                        canvas.drawCircle(ex, headCy + earR * 1.55f, earR * 0.36f, paint)
+                    }
+                }
+                // Sculpted Head scaled by FaceShape (Round / Oval / Square)
+                if (c.faceShape == com.example.data.model.FaceShape.SQUARE) {
+                    paint.color = faceOutline
+                    canvas.drawRoundRect(-headRx - 2.6f, headCy - headRy - 2.6f, headRx + 2.6f, headCy + headRy + 2.6f, baseSize * 0.16f, baseSize * 0.16f, paint)
+                    paint.color = skinColor
+                    canvas.drawRoundRect(-headRx, headCy - headRy, headRx, headCy + headRy, baseSize * 0.15f, baseSize * 0.15f, paint)
+                } else {
+                    paint.color = faceOutline
+                    canvas.drawOval(-headRx - 2.6f, headCy - headRy - 2.6f, headRx + 2.6f, headCy + headRy + 2.6f, paint)
+                    paint.color = skinColor
+                    canvas.drawOval(-headRx, headCy - headRy, headRx, headCy + headRy, paint)
+                }
                 paint.color = Color.argb(38, 255, 255, 255)
                 canvas.drawOval(-headRx * 0.55f, headCy - headRy * 0.65f, headRx * 0.15f, headCy - headRy * 0.15f, paint)
+                if (c.softCelShading) {
+                    paint.color = Color.argb(38, 67, 20, 7)
+                    canvas.drawArc(-headRx, headCy - headRy, headRx, headCy + headRy, -15f, 130f, false, paint)
+                }
                 drawHairStyle(canvas, baseSize, c.hairStyle, hairColor, secondary, paint)
-                drawFace(canvas, 0f, -baseSize * 0.34f, baseSize * 0.255f, c.emotion, c.action == CharacterAction.TALK || c.action == CharacterAction.SIT_TALK, timeSec, paint, voiceAmplitude = voiceAmplitude, autoMicroMotion = autoMicroMotion, blinkOffset = index * 1.17f)
-                drawFacialDetails2D(canvas, 0f, -baseSize * 0.34f, baseSize * 0.255f, c.facialHair, c.noseRingEnabled, c.ageWrinkles, paint)
-                if (c.action == CharacterAction.CRY) {
+                // Head Gamcha (মাথায় বাঁধা লাল-সাদা গামছা)
+                if (c.headGamchaEnabled) {
+                    paint.color = Color.parseColor("#DC2626")
+                    canvas.drawRoundRect(-headRx * 1.04f, headCy - headRy * 0.58f, headRx * 1.04f, headCy - headRy * 0.34f, 6f, 6f, paint)
+                    paint.color = Color.WHITE
+                    for (gx in -3..3) {
+                        val xOff = gx * headRx * 0.27f
+                        canvas.drawRect(xOff - headRx * 0.05f, headCy - headRy * 0.58f, xOff + headRx * 0.05f, headCy - headRy * 0.34f, paint)
+                    }
+                    // Tied knot tails on side
+                    paint.color = Color.parseColor("#B91C1C")
+                    canvas.drawOval(headRx * 0.88f, headCy - headRy * 0.54f, headRx * 1.28f, headCy - headRy * 0.32f, paint)
+                    canvas.drawRoundRect(headRx * 1.02f, headCy - headRy * 0.38f, headRx * 1.24f, headCy - headRy * 0.05f, 5f, 5f, paint)
+                }
+                // Basket carried on top of head
+                if (c.heldProp == HeldProp.HEAD_BASKET) {
+                    drawHeldProp2D(canvas, 0f, headCy - headRy * 1.02f, baseSize, HeldProp.HEAD_BASKET, paint)
+                }
+                // Dark circles under eyes (রাত জাগা / টেনশন)
+                if (c.darkCirclesEnabled) {
+                    paint.color = Color.argb(72, 71, 85, 105)
+                    canvas.drawOval(-baseSize * 0.14f, -baseSize * 0.33f, -baseSize * 0.03f, -baseSize * 0.28f, paint)
+                    canvas.drawOval(baseSize * 0.03f, -baseSize * 0.33f, baseSize * 0.14f, -baseSize * 0.28f, paint)
+                }
+                val effectiveGaze = if (autoLookAtSpeaker && !isActiveSpeaker && speakerX != null) {
+                    val wantLeft = speakerX < c.x
+                    val adjustedLeft = if (c.facingLeft) !wantLeft else wantLeft
+                    if (adjustedLeft) EyeGazeDirection.LEFT else EyeGazeDirection.RIGHT
+                } else c.eyeGaze
+                drawFace(
+                    canvas, 0f, -baseSize * 0.34f, baseSize * 0.255f, c.emotion,
+                    c.action == CharacterAction.TALK || c.action == CharacterAction.SIT_TALK || c.action == CharacterAction.PHONE_CALL,
+                    timeSec, paint, voiceAmplitude = voiceAmplitude,
+                    autoMicroMotion = autoMicroMotion, blinkOffset = index * 1.17f,
+                    eyeGaze = effectiveGaze, thickBrows = c.thickBrows,
+                    sleepyEyes = c.sleepyEyesEnabled, skinTone = skinColor
+                )
+                // Star / Heart eyes micro-FX
+                if (c.starHeartEyesFx) {
+                    val fxPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = (baseSize * 0.13f).coerceAtLeast(10f)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    val sym = if (c.emotion == EmotionType.JOY) "❤️" else "⭐"
+                    canvas.drawText(sym, -baseSize * 0.088f, -baseSize * 0.34f, fxPaint)
+                    canvas.drawText(sym, baseSize * 0.088f, -baseSize * 0.34f, fxPaint)
+                }
+                // Blush cheeks (লজ্জা/রাগে লাল গাল)
+                if (c.blushEnabled) {
+                    paint.color = Color.argb(105, 244, 63, 94)
+                    canvas.drawOval(-headRx * 0.68f, headCy + baseSize * 0.05f, -headRx * 0.32f, headCy + baseSize * 0.15f, paint)
+                    canvas.drawOval(headRx * 0.32f, headCy + baseSize * 0.05f, headRx * 0.68f, headCy + baseSize * 0.15f, paint)
+                }
+                // Paan-stained red lips (পান খাওয়া লাল ঠোঁট)
+                if (c.paanLipsEnabled) {
+                    paint.color = Color.parseColor("#B91C1C")
+                    canvas.drawOval(-baseSize * 0.068f, -baseSize * 0.23f, baseSize * 0.068f, -baseSize * 0.19f, paint)
+                }
+                // Goofy tooth smile (মজার/ভাঙা দাঁত)
+                if (c.goofyToothEnabled) {
+                    paint.color = Color.WHITE
+                    canvas.drawRect(-baseSize * 0.025f, -baseSize * 0.228f, baseSize * 0.022f, -baseSize * 0.194f, paint)
+                }
+                // Sunglasses (কালো সানগ্লাস)
+                if (c.sunglassesEnabled) {
+                    paint.color = Color.parseColor("#0F172A")
+                    canvas.drawRoundRect(-baseSize * 0.175f, -baseSize * 0.425f, -baseSize * 0.018f, -baseSize * 0.325f, 6f, 6f, paint)
+                    canvas.drawRoundRect(baseSize * 0.018f, -baseSize * 0.425f, baseSize * 0.175f, -baseSize * 0.325f, 6f, 6f, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (baseSize * 0.022f).coerceAtLeast(2f)
+                    canvas.drawLine(-baseSize * 0.02f, -baseSize * 0.385f, baseSize * 0.02f, -baseSize * 0.385f, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.argb(85, 255, 255, 255)
+                    canvas.drawLine(-baseSize * 0.15f, -baseSize * 0.41f, -baseSize * 0.11f, -baseSize * 0.34f, paint)
+                    canvas.drawLine(baseSize * 0.04f, -baseSize * 0.41f, baseSize * 0.08f, -baseSize * 0.34f, paint)
+                }
+                // Sindoor (সিঁদুর)
+                if (c.sindoorEnabled) {
+                    paint.color = Color.parseColor("#DC2626")
+                    canvas.drawRoundRect(-baseSize * 0.016f, -headRy - baseSize * 0.32f, baseSize * 0.016f, -headRy - baseSize * 0.21f, 3f, 3f, paint)
+                }
+                // Angry vein & steam puff micro-FX
+                if (c.angryVeinFx) {
+                    val pulse = 0.85f + 0.25f * sin(timeSec * 12f)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (baseSize * 0.022f).coerceAtLeast(2f)
+                    paint.color = Color.parseColor("#EF4444")
+                    val vx = headRx * 0.58f
+                    val vy = headCy - headRy * 0.52f
+                    val vr = baseSize * 0.048f * pulse
+                    canvas.drawArc(vx - vr * 2f, vy - vr * 2f, vx, vy, 0f, 90f, false, paint)
+                    canvas.drawArc(vx, vy - vr * 2f, vx + vr * 2f, vy, 90f, 90f, false, paint)
+                    canvas.drawArc(vx - vr * 2f, vy, vx, vy + vr * 2f, 270f, 90f, false, paint)
+                    canvas.drawArc(vx, vy, vx + vr * 2f, vy + vr * 2f, 180f, 90f, false, paint)
+                    paint.style = Paint.Style.FILL
+                }
+                drawFacialDetails2D(
+                    canvas, 0f, -baseSize * 0.34f, baseSize * 0.255f,
+                    c.facialHair, c.noseRingEnabled, c.ageWrinkles, paint,
+                    facialHairColorHex = c.facialHairColorHex
+                )
+                // Red Nose (শীত/সর্দি/কান্নায় লাল নাক)
+                if (c.redNoseEnabled) {
+                    paint.color = Color.argb(145, 239, 68, 68)
+                    canvas.drawCircle(0f, -baseSize * 0.315f, (baseSize * 0.038f).coerceAtLeast(3.2f), paint)
+                }
+                // Bandage plaster on forehead / cheek
+                if (c.bandageEnabled) {
+                    paint.color = Color.parseColor("#FEF3C7")
+                    canvas.drawRoundRect(-baseSize * 0.19f, -baseSize * 0.49f, -baseSize * 0.07f, -baseSize * 0.44f, 4f, 4f, paint)
+                    paint.color = Color.parseColor("#D97706")
+                    canvas.drawCircle(-baseSize * 0.13f, -baseSize * 0.465f, (baseSize * 0.011f).coerceAtLeast(1.2f), paint)
+                    paint.color = Color.parseColor("#FEF3C7")
+                    canvas.drawRoundRect(headRx * 0.26f, headCy + baseSize * 0.04f, headRx * 0.62f, headCy + baseSize * 0.105f, 4f, 4f, paint)
+                }
+                // Cold breath vapor puffs from mouth
+                if (c.coldBreathFx) {
+                    for (bi in 0..2) {
+                        val bt = ((timeSec * 0.9f + bi * 0.33f) % 1f)
+                        val bx = baseSize * (0.08f + bt * 0.28f)
+                        val by = -baseSize * 0.20f - bt * baseSize * 0.10f
+                        val br = baseSize * (0.032f + bt * 0.048f)
+                        paint.color = Color.argb(((1f - bt) * 140).toInt().coerceIn(0, 255), 241, 245, 249)
+                        canvas.drawCircle(bx, by, br, paint)
+                    }
+                }
+                // Mole on cheek (তিল)
+                if (c.moleEnabled) {
+                    paint.color = Color.parseColor("#3E2723")
+                    canvas.drawCircle(-baseSize * 0.12f, -baseSize * 0.26f, (baseSize * 0.022f).coerceAtLeast(2.2f), paint)
+                }
+                // Sweat Drop on forehead (ঘামের ফোঁটা)
+                if (c.sweatDropEnabled || c.action == CharacterAction.HEAD_HOLD_STRESS) {
+                    val dropY = -baseSize * 0.50f + ((timeSec * 1.5f) % 1f) * baseSize * 0.08f
+                    paint.color = Color.argb(230, 56, 189, 248)
+                    val drop = Path().apply {
+                        moveTo(baseSize * 0.20f, dropY - baseSize * 0.06f)
+                        quadTo(baseSize * 0.26f, dropY + baseSize * 0.03f, baseSize * 0.20f, dropY + baseSize * 0.06f)
+                        quadTo(baseSize * 0.14f, dropY + baseSize * 0.03f, baseSize * 0.20f, dropY - baseSize * 0.06f)
+                        close()
+                    }
+                    canvas.drawPath(drop, paint)
+                }
+                if (c.action == CharacterAction.CRY || c.tearsEnabled) {
                     val tearOff = ((timeSec * 3.2f) % 1f) * baseSize * 0.22f
                     paint.color = Color.argb(225, 96, 165, 250)
                     canvas.drawCircle(-baseSize * 0.11f, -baseSize * 0.30f + tearOff, baseSize * 0.032f, paint)
@@ -2355,6 +2893,15 @@ object SceneRenderer2D {
                         textAlign = Paint.Align.CENTER
                     }
                     canvas.drawText("!", baseSize * 0.38f, -baseSize * 0.56f, popPaint)
+                } else if (c.action == CharacterAction.POINT_WARNING) {
+                    paint.color = Color.parseColor("#DC2626")
+                    val warn = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = Color.parseColor("#EF4444")
+                        textSize = baseSize * 0.26f
+                        typeface = studioTypeface(true)
+                        textAlign = Paint.Align.CENTER
+                    }
+                    canvas.drawText("!", -baseSize * 0.36f, -baseSize * 0.58f, warn)
                 }
                 drawHeadAccessory(canvas, 0f, -baseSize * 0.36f, baseSize * 0.31f, c.accessory, secondary, paint)
                 drawTraditionalDetail2D(
@@ -2611,6 +3158,145 @@ object SceneRenderer2D {
                 paint.color = secondary
                 canvas.drawRoundRect(-s * 0.32f, -s * 0.08f, s * 0.32f, s * 0.06f, s * 0.05f, s * 0.05f, paint)
             }
+            ClothingStyle.LUNGI_FOTUA -> {
+                // Upper Fotua shirt
+                paint.color = primary
+                canvas.drawRoundRect(-s * 0.36f, -s * 0.08f, s * 0.36f, s * 0.32f, s * 0.12f, s * 0.12f, paint)
+                // Classic Bengali checkered Lungi wrap
+                paint.color = secondary
+                canvas.drawRect(-s * 0.37f, s * 0.30f, s * 0.37f, s * 0.68f, paint)
+                paint.color = Color.argb(120, 255, 255, 255)
+                paint.strokeWidth = (s * 0.018f).coerceAtLeast(1.5f)
+                for (row in 0..2) {
+                    val yy = s * (0.37f + row * 0.11f)
+                    canvas.drawLine(-s * 0.37f, yy, s * 0.37f, yy, paint)
+                }
+                for (col in -2..2) {
+                    val xx = s * (col * 0.14f)
+                    canvas.drawLine(xx, s * 0.30f, xx, s * 0.68f, paint)
+                }
+            }
+            ClothingStyle.SALWAR_KAMEEZ -> {
+                paint.color = primary
+                val kameez = Path().apply {
+                    moveTo(-s * 0.33f, -s * 0.08f)
+                    lineTo(s * 0.33f, -s * 0.08f)
+                    lineTo(s * 0.42f, s * 0.62f)
+                    lineTo(-s * 0.42f, s * 0.62f)
+                    close()
+                }
+                canvas.drawPath(kameez, paint)
+                paint.color = secondary
+                canvas.drawRect(-s * 0.39f, s * 0.54f, s * 0.39f, s * 0.61f, paint)
+                canvas.drawRoundRect(-s * 0.34f, -s * 0.04f, -s * 0.12f, s * 0.46f, 8f, 8f, paint)
+            }
+            ClothingStyle.POLICE_UNIFORM -> {
+                paint.color = Color.parseColor("#3B82F6")
+                canvas.drawRoundRect(-s * 0.37f, -s * 0.08f, s * 0.37f, s * 0.56f, s * 0.12f, s * 0.12f, paint)
+                paint.color = Color.parseColor("#1E3A8A")
+                canvas.drawRect(-s * 0.37f, s * 0.38f, s * 0.37f, s * 0.48f, paint)
+                // Shoulder epaulets & brass badge
+                paint.color = Color.parseColor("#F59E0B")
+                canvas.drawRect(-s * 0.37f, -s * 0.08f, -s * 0.18f, -s * 0.01f, paint)
+                canvas.drawRect(s * 0.18f, -s * 0.08f, s * 0.37f, -s * 0.01f, paint)
+                canvas.drawCircle(s * 0.16f, s * 0.14f, s * 0.06f, paint)
+            }
+            ClothingStyle.DOCTOR_APRON -> {
+                paint.color = primary
+                canvas.drawRoundRect(-s * 0.35f, -s * 0.08f, s * 0.35f, s * 0.58f, s * 0.12f, s * 0.12f, paint)
+                // Crisp white lab coat panels
+                paint.color = Color.parseColor("#F8FAFC")
+                canvas.drawRect(-s * 0.38f, -s * 0.08f, -s * 0.08f, s * 0.62f, paint)
+                canvas.drawRect(s * 0.08f, -s * 0.08f, s * 0.38f, s * 0.62f, paint)
+                // Stethoscope loop around neck
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.035f).coerceAtLeast(2.5f)
+                paint.color = Color.parseColor("#1E293B")
+                canvas.drawArc(-s * 0.22f, -s * 0.10f, s * 0.22f, s * 0.28f, 0f, 180f, false, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#94A3B8")
+                canvas.drawCircle(0f, s * 0.28f, s * 0.05f, paint)
+            }
+            ClothingStyle.JUBBA_IMAM -> {
+                paint.color = Color.parseColor("#F8FAFC")
+                canvas.drawRoundRect(-s * 0.38f, -s * 0.08f, s * 0.38f, s * 0.70f, s * 0.14f, s * 0.14f, paint)
+                paint.color = Color.parseColor("#CBD5E1")
+                canvas.drawRect(-s * 0.04f, -s * 0.08f, s * 0.04f, s * 0.28f, paint)
+                paint.color = Color.parseColor("#0F766E")
+                canvas.drawRect(-s * 0.36f, s * 0.62f, s * 0.36f, s * 0.67f, paint)
+            }
+            ClothingStyle.FESTIVE_BOISHAKH -> {
+                // Iconic red & white Pohela Boishakh outfit
+                paint.color = Color.parseColor("#FFFDF7")
+                canvas.drawRoundRect(-s * 0.37f, -s * 0.08f, s * 0.37f, s * 0.64f, s * 0.12f, s * 0.12f, paint)
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRect(-s * 0.37f, s * 0.54f, s * 0.37f, s * 0.63f, paint)
+                canvas.drawRoundRect(-s * 0.12f, -s * 0.08f, s * 0.12f, s * 0.30f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#F59E0B")
+                canvas.drawCircle(0f, s * 0.06f, s * 0.045f, paint)
+                canvas.drawCircle(0f, s * 0.18f, s * 0.045f, paint)
+            }
+            ClothingStyle.COLLEGE_STUDENT -> {
+                paint.color = Color.parseColor("#F8FAFC")
+                canvas.drawRoundRect(-s * 0.36f, -s * 0.08f, s * 0.36f, s * 0.50f, s * 0.10f, s * 0.10f, paint)
+                paint.color = secondary
+                canvas.drawRect(-s * 0.36f, s * 0.42f, s * 0.36f, s * 0.54f, paint)
+                paint.color = Color.parseColor("#1D4ED8")
+                canvas.drawRect(-s * 0.045f, -s * 0.04f, s * 0.045f, s * 0.30f, paint)
+            }
+            ClothingStyle.LAWYER_COAT -> {
+                paint.color = Color.parseColor("#0F172A")
+                canvas.drawRoundRect(-s * 0.39f, -s * 0.08f, s * 0.39f, s * 0.66f, s * 0.12f, s * 0.12f, paint)
+                paint.color = Color.WHITE
+                canvas.drawRect(-s * 0.07f, -s * 0.08f, -s * 0.01f, s * 0.16f, paint)
+                canvas.drawRect(s * 0.01f, -s * 0.08f, s * 0.07f, s * 0.16f, paint)
+            }
+            ClothingStyle.NURSE_UNIFORM -> {
+                paint.color = Color.parseColor("#F8FAFC")
+                canvas.drawRoundRect(-s * 0.37f, -s * 0.08f, s * 0.37f, s * 0.66f, s * 0.14f, s * 0.14f, paint)
+                paint.color = Color.parseColor("#0EA5E9")
+                canvas.drawRect(-s * 0.37f, s * 0.56f, s * 0.37f, s * 0.63f, paint)
+                paint.color = Color.parseColor("#EF4444")
+                canvas.drawRect(-s * 0.025f, s * 0.10f, s * 0.025f, s * 0.24f, paint)
+                canvas.drawRect(-s * 0.07f, s * 0.145f, s * 0.07f, s * 0.195f, paint)
+            }
+            ClothingStyle.FIRE_FIGHTER -> {
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRoundRect(-s * 0.39f, -s * 0.08f, s * 0.39f, s * 0.60f, s * 0.12f, s * 0.12f, paint)
+                paint.color = Color.parseColor("#FACC15")
+                canvas.drawRect(-s * 0.39f, s * 0.24f, s * 0.39f, s * 0.31f, paint)
+                canvas.drawRect(-s * 0.39f, s * 0.44f, s * 0.39f, s * 0.50f, paint)
+            }
+            ClothingStyle.GARMENT_WORKER -> {
+                paint.color = primary
+                canvas.drawRoundRect(-s * 0.37f, -s * 0.08f, s * 0.37f, s * 0.62f, s * 0.12f, s * 0.12f, paint)
+                paint.color = Color.WHITE
+                canvas.drawRoundRect(-s * 0.26f, s * 0.16f, s * 0.26f, s * 0.52f, 8f, 8f, paint)
+                paint.color = Color.parseColor("#0EA5E9")
+                canvas.drawRect(-s * 0.16f, s * 0.22f, s * 0.16f, s * 0.28f, paint)
+            }
+            ClothingStyle.SPORTS_JERSEY -> {
+                paint.color = Color.parseColor("#15803D")
+                canvas.drawRoundRect(-s * 0.38f, -s * 0.08f, s * 0.38f, s * 0.58f, s * 0.12f, s * 0.12f, paint)
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRect(-s * 0.38f, s * 0.08f, s * 0.38f, s * 0.20f, paint)
+                paint.color = Color.WHITE
+                canvas.drawCircle(0f, s * 0.32f, s * 0.09f, paint)
+            }
+            ClothingStyle.WINTER_SHAWL -> {
+                paint.color = primary
+                canvas.drawRoundRect(-s * 0.40f, -s * 0.08f, s * 0.40f, s * 0.66f, s * 0.16f, s * 0.16f, paint)
+                paint.color = secondary
+                canvas.drawRoundRect(-s * 0.42f, -s * 0.09f, s * 0.42f, s * 0.26f, s * 0.18f, s * 0.18f, paint)
+                canvas.drawRect(-s * 0.40f, s * 0.20f, s * 0.40f, s * 0.25f, paint)
+            }
+            ClothingStyle.BRIDAL_LEHENGA -> {
+                paint.color = Color.parseColor("#B91C1C")
+                canvas.drawRoundRect(-s * 0.40f, -s * 0.08f, s * 0.40f, s * 0.72f, s * 0.16f, s * 0.16f, paint)
+                paint.color = Color.parseColor("#FBBF24")
+                canvas.drawRect(-s * 0.40f, s * 0.56f, s * 0.40f, s * 0.67f, paint)
+                canvas.drawLine(-s * 0.32f, -s * 0.06f, s * 0.32f, s * 0.52f, paint.apply { strokeWidth = 5f })
+            }
         }
         canvas.restore()
 
@@ -2712,6 +3398,40 @@ object SceneRenderer2D {
                 paint.color = accentColor
                 canvas.drawRoundRect(-s * 0.39f, -s * 0.465f, s * 0.45f, -s * 0.395f, 10f, 10f, paint)
             }
+            HairStyle.BRAIDED -> {
+                canvas.drawArc(-s * 0.33f, -s * 0.72f, s * 0.33f, -s * 0.08f, 180f, 180f, true, paint)
+                // Side braided strand over shoulder
+                paint.color = hairColor
+                for (b in 0..3) {
+                    canvas.drawCircle(s * 0.28f, -s * 0.20f + b * s * 0.12f, s * 0.065f, paint)
+                }
+                paint.color = Color.parseColor("#EF4444")
+                canvas.drawCircle(s * 0.28f, s * 0.24f, s * 0.05f, paint)
+            }
+            HairStyle.HIJAB -> {
+                paint.color = outlineCol
+                canvas.drawArc(-s * 0.38f, -s * 0.76f, s * 0.38f, -s * 0.04f, 165f, 210f, true, paint)
+                paint.color = accentColor
+                canvas.drawArc(-s * 0.36f, -s * 0.74f, s * 0.36f, -s * 0.06f, 165f, 210f, true, paint)
+                // Wrapped chin scarf edge
+                canvas.drawRoundRect(-s * 0.34f, -s * 0.12f, s * 0.34f, s * 0.04f, 12f, 12f, paint)
+            }
+            HairStyle.BALD -> {
+                // Only side tufts of hair for classic Desi comedy uncle look
+                canvas.drawOval(-s * 0.33f, -s * 0.46f, -s * 0.24f, -s * 0.26f, paint)
+                canvas.drawOval(s * 0.24f, -s * 0.46f, s * 0.33f, -s * 0.26f, paint)
+            }
+            HairStyle.SIDE_PART -> {
+                canvas.drawArc(-s * 0.33f, -s * 0.72f, s * 0.33f, -s * 0.08f, 180f, 180f, true, paint)
+                paint.color = Color.argb(120, 241, 245, 249)
+                canvas.drawLine(-s * 0.06f, -s * 0.68f, -s * 0.06f, -s * 0.44f, paint.apply { strokeWidth = 3f })
+            }
+            HairStyle.LONG_CURLY -> {
+                canvas.drawArc(-s * 0.34f, -s * 0.73f, s * 0.34f, -s * 0.08f, 180f, 180f, true, paint)
+                for (px in floatArrayOf(-0.26f, -0.10f, 0.08f, 0.25f)) {
+                    canvas.drawCircle(s * px, -s * 0.56f, s * 0.12f, paint)
+                }
+            }
         }
         // Glossy cartoon hair highlight sheen
         paint.color = Color.argb(58, 255, 255, 255)
@@ -2781,16 +3501,20 @@ object SceneRenderer2D {
         glowingEyes: Boolean = false,
         voiceAmplitude: Float = -1f,
         autoMicroMotion: Boolean = true,
-        blinkOffset: Float = 0f
+        blinkOffset: Float = 0f,
+        eyeGaze: EyeGazeDirection = EyeGazeDirection.CENTER,
+        thickBrows: Boolean = false,
+        sleepyEyes: Boolean = false,
+        skinTone: Int = Color.parseColor("#FDE68A")
     ) {
         val eyeColor = if (glowingEyes) Color.parseColor("#22D3EE") else Color.parseColor("#0F172A")
         val blinkPhase = (timeSec + blinkOffset) % 3.4f
         val blink = autoMicroMotion && (blinkPhase > 3.24f)
         paint.color = eyeColor
 
-        // Expressive eyebrows
+        // Expressive eyebrows (normal or thick Desi brows)
         paint.style = Paint.Style.STROKE
-        paint.strokeWidth = r * 0.10f
+        paint.strokeWidth = r * (if (thickBrows) 0.165f else 0.10f)
         paint.strokeCap = Paint.Cap.ROUND
         when (emotion) {
             EmotionType.ANGRY -> {
@@ -2829,10 +3553,11 @@ object SceneRenderer2D {
             canvas.drawCircle(cx - r * 0.34f, cy - r * 0.15f, eyeR, paint)
             canvas.drawCircle(cx + r * 0.34f, cy - r * 0.15f, eyeR, paint)
         } else {
-            // Expressive Human-Like Cartoon Eyes (white sclera + dark iris/pupil + sparkle catchlights + eyelid)
+            // Expressive Human-Like Cartoon Eyes with directional gaze
             val sclRx = r * 0.21f
             val sclRy = if (emotion == EmotionType.EXCITED) r * 0.22f else r * 0.19f
             val pupilR = r * 0.115f
+            val gazeDx = eyeGaze.offsetX * sclRx * 0.34f
             listOf(cx - r * 0.34f, cx + r * 0.34f).forEach { ex ->
                 // Dark upper lash outline & sclera oval
                 paint.style = Paint.Style.FILL
@@ -2842,16 +3567,26 @@ object SceneRenderer2D {
                 paint.strokeWidth = (r * 0.055f).coerceAtLeast(1.8f)
                 paint.color = Color.parseColor("#231815")
                 canvas.drawOval(ex - sclRx, cy - r * 0.15f - sclRy, ex + sclRx, cy - r * 0.15f + sclRy, paint)
-                // Iris + Pupil
+                // Iris + Pupil shifted by gaze direction
                 paint.style = Paint.Style.FILL
                 paint.color = Color.parseColor("#3B2418")
-                canvas.drawCircle(ex, cy - r * 0.13f, pupilR * 1.15f, paint)
+                canvas.drawCircle(ex + gazeDx, cy - r * 0.13f, pupilR * 1.15f, paint)
                 paint.color = Color.parseColor("#0F172A")
-                canvas.drawCircle(ex, cy - r * 0.13f, pupilR * 0.72f, paint)
+                canvas.drawCircle(ex + gazeDx, cy - r * 0.13f, pupilR * 0.72f, paint)
                 // Crisp dual catchlight sparkles
                 paint.color = Color.WHITE
-                canvas.drawCircle(ex - pupilR * 0.42f, cy - r * 0.19f, pupilR * 0.36f, paint)
-                canvas.drawCircle(ex + pupilR * 0.32f, cy - r * 0.09f, pupilR * 0.18f, paint)
+                canvas.drawCircle(ex + gazeDx - pupilR * 0.42f, cy - r * 0.19f, pupilR * 0.36f, paint)
+                canvas.drawCircle(ex + gazeDx + pupilR * 0.32f, cy - r * 0.09f, pupilR * 0.18f, paint)
+                // Half-closed sleepy eyelid overlay
+                if (sleepyEyes) {
+                    paint.style = Paint.Style.FILL
+                    paint.color = skinTone
+                    canvas.drawRect(ex - sclRx - 1f, cy - r * 0.15f - sclRy - 1f, ex + sclRx + 1f, cy - r * 0.13f, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (r * 0.07f).coerceAtLeast(2f)
+                    paint.color = Color.parseColor("#231815")
+                    canvas.drawLine(ex - sclRx, cy - r * 0.13f, ex + sclRx, cy - r * 0.13f, paint)
+                }
             }
             paint.color = eyeColor
         }
@@ -3460,7 +4195,8 @@ object SceneRenderer2D {
         facialHair: FacialHairStyle,
         noseRing: Boolean,
         ageWrinkles: Boolean,
-        paint: Paint
+        paint: Paint,
+        facialHairColorHex: String = ""
     ) {
         val prevStyle = paint.style
         // Age lines (forehead + subtle under-eye smile creases)
@@ -3485,7 +4221,8 @@ object SceneRenderer2D {
         // Beard & Mustache
         if (facialHair != FacialHairStyle.NONE) {
             val isWhite = facialHair == FacialHairStyle.WHITE_MUSTACHE || facialHair == FacialHairStyle.WHITE_BEARD
-            val hairCol = if (isWhite) Color.parseColor("#E2E8F0") else Color.parseColor("#1E1B4B")
+            val defaultHairCol = if (isWhite) Color.parseColor("#E2E8F0") else Color.parseColor("#1E1B4B")
+            val hairCol = if (facialHairColorHex.isNotBlank()) parseHex(facialHairColorHex, defaultHairCol) else defaultHairCol
             val edgeCol = Color.parseColor("#231815")
             if (facialHair == FacialHairStyle.FULL_BEARD || facialHair == FacialHairStyle.WHITE_BEARD) {
                 val beardPath = Path().apply {
@@ -3581,6 +4318,226 @@ object SceneRenderer2D {
                 paint.color = Color.parseColor("#78350F")
                 canvas.drawLine(hx, hy - s * 0.06f, hx + s * 0.06f, hy + s * 0.56f, paint)
                 canvas.drawArc(hx - s * 0.09f, hy - s * 0.14f, hx + s * 0.02f, hy - s * 0.02f, 180f, 180f, false, paint)
+            }
+            HeldProp.BAZAR_BAG -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                paint.color = Color.parseColor("#92400E")
+                canvas.drawArc(hx - s * 0.10f, hy - s * 0.02f, hx + s * 0.10f, hy + s * 0.16f, 180f, 180f, false, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                canvas.drawRoundRect(hx - s * 0.15f, hy + s * 0.06f, hx + s * 0.15f, hy + s * 0.38f, 6f, 6f, paint)
+                paint.color = Color.parseColor("#16A34A")
+                canvas.drawCircle(hx - s * 0.06f, hy + s * 0.04f, s * 0.05f, paint)
+                paint.color = Color.parseColor("#EF4444")
+                canvas.drawCircle(hx + s * 0.06f, hy + s * 0.04f, s * 0.045f, paint)
+            }
+            HeldProp.SCHOOL_BAG -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#1D4ED8")
+                canvas.drawRoundRect(hx - s * 0.14f, hy + s * 0.02f, hx + s * 0.14f, hy + s * 0.36f, 8f, 8f, paint)
+                paint.color = Color.parseColor("#60A5FA")
+                canvas.drawRoundRect(hx - s * 0.10f, hy + s * 0.16f, hx + s * 0.10f, hy + s * 0.30f, 5f, 5f, paint)
+            }
+            HeldProp.TORCHLIGHT -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(72, 254, 240, 138)
+                val beam = Path().apply {
+                    moveTo(hx + s * 0.14f, hy - s * 0.04f)
+                    lineTo(hx + s * 0.68f, hy - s * 0.28f)
+                    lineTo(hx + s * 0.68f, hy + s * 0.22f)
+                    close()
+                }
+                canvas.drawPath(beam, paint)
+                paint.color = Color.parseColor("#334155")
+                canvas.drawRoundRect(hx - s * 0.08f, hy - s * 0.05f, hx + s * 0.15f, hy + s * 0.05f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#FEF08A")
+                canvas.drawCircle(hx + s * 0.15f, hy, s * 0.045f, paint)
+            }
+            HeldProp.FLUTE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#B45309")
+                canvas.drawRoundRect(hx - s * 0.06f, hy - s * 0.04f, hx + s * 0.38f, hy + s * 0.03f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#1E293B")
+                for (i in 0..3) {
+                    canvas.drawCircle(hx + s * (0.06f + i * 0.075f), hy - s * 0.005f, s * 0.015f, paint)
+                }
+            }
+            HeldProp.KETTLE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#64748B")
+                canvas.drawCircle(hx, hy + s * 0.12f, s * 0.13f, paint)
+                paint.color = Color.parseColor("#94A3B8")
+                canvas.drawOval(hx - s * 0.09f, hy - s * 0.02f, hx + s * 0.09f, hy + s * 0.06f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                paint.color = Color.parseColor("#334155")
+                canvas.drawLine(hx + s * 0.10f, hy + s * 0.12f, hx + s * 0.22f, hy + s * 0.02f, paint)
+            }
+            HeldProp.SICKLE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawRoundRect(hx - s * 0.03f, hy - s * 0.08f, hx + s * 0.03f, hy + s * 0.08f, 3f, 3f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.042f).coerceAtLeast(3.5f)
+                paint.color = Color.parseColor("#CBD5E1")
+                canvas.drawArc(hx - s * 0.10f, hy - s * 0.34f, hx + s * 0.26f, hy - s * 0.02f, 200f, 185f, false, paint)
+            }
+            HeldProp.HAND_FAN -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                canvas.drawOval(hx - s * 0.16f, hy - s * 0.30f, hx + s * 0.16f, hy - s * 0.04f, paint)
+                paint.color = Color.parseColor("#FDE68A")
+                canvas.drawOval(hx - s * 0.12f, hy - s * 0.26f, hx + s * 0.12f, hy - s * 0.08f, paint)
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawRect(hx - s * 0.02f, hy - s * 0.06f, hx + s * 0.02f, hy + s * 0.12f, paint)
+            }
+            HeldProp.BROOM -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.032f).coerceAtLeast(2.8f)
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawLine(hx, hy - s * 0.26f, hx, hy + s * 0.16f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                val br = Path().apply {
+                    moveTo(hx - s * 0.04f, hy + s * 0.12f)
+                    lineTo(hx + s * 0.04f, hy + s * 0.12f)
+                    lineTo(hx + s * 0.14f, hy + s * 0.36f)
+                    lineTo(hx - s * 0.14f, hy + s * 0.36f)
+                    close()
+                }
+                canvas.drawPath(br, paint)
+            }
+            HeldProp.NEWSPAPER -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#F1F5F9")
+                canvas.drawRoundRect(hx - s * 0.18f, hy - s * 0.14f, hx + s * 0.18f, hy + s * 0.12f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#334155")
+                canvas.drawRect(hx - s * 0.14f, hy - s * 0.09f, hx + s * 0.14f, hy - s * 0.05f, paint)
+                canvas.drawRect(hx - s * 0.14f, hy - s * 0.02f, hx + s * 0.02f, hy + s * 0.01f, paint)
+                canvas.drawRect(hx - s * 0.14f, hy + s * 0.04f, hx + s * 0.10f, hy + s * 0.07f, paint)
+            }
+            HeldProp.CRICKET_BAT -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#1E293B")
+                canvas.drawRoundRect(hx - s * 0.025f, hy - s * 0.06f, hx + s * 0.025f, hy + s * 0.10f, 3f, 3f, paint)
+                paint.color = Color.parseColor("#EAB308")
+                canvas.drawRoundRect(hx - s * 0.07f, hy + s * 0.08f, hx + s * 0.07f, hy + s * 0.42f, 6f, 6f, paint)
+            }
+            HeldProp.CLAY_POT -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#B45309")
+                canvas.drawCircle(hx, hy + s * 0.06f, s * 0.14f, paint)
+                paint.color = Color.parseColor("#92400E")
+                canvas.drawOval(hx - s * 0.07f, hy - s * 0.10f, hx + s * 0.07f, hy - s * 0.02f, paint)
+            }
+            HeldProp.TIFFIN_BOX -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#94A3B8")
+                canvas.drawRoundRect(hx - s * 0.10f, hy + s * 0.04f, hx + s * 0.10f, hy + s * 0.24f, 6f, 6f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f
+                paint.color = Color.parseColor("#475569")
+                canvas.drawLine(hx - s * 0.10f, hy + s * 0.11f, hx + s * 0.10f, hy + s * 0.11f, paint)
+                canvas.drawLine(hx - s * 0.10f, hy + s * 0.17f, hx + s * 0.10f, hy + s * 0.17f, paint)
+                paint.style = Paint.Style.FILL
+            }
+            HeldProp.MURI_CONE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#E5E7EB")
+                val cone = Path().apply {
+                    moveTo(hx - s * 0.10f, hy - s * 0.12f)
+                    lineTo(hx + s * 0.10f, hy - s * 0.12f)
+                    lineTo(hx, hy + s * 0.12f)
+                    close()
+                }
+                canvas.drawPath(cone, paint)
+                paint.color = Color.parseColor("#FDE68A")
+                canvas.drawCircle(hx, hy - s * 0.12f, s * 0.075f, paint)
+            }
+            HeldProp.TEA_TRAY -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#64748B")
+                canvas.drawRoundRect(hx - s * 0.22f, hy + s * 0.02f, hx + s * 0.22f, hy + s * 0.08f, 4f, 4f, paint)
+                paint.color = Color.WHITE
+                canvas.drawRoundRect(hx - s * 0.14f, hy - s * 0.10f, hx - s * 0.03f, hy + s * 0.02f, 3f, 3f, paint)
+                canvas.drawRoundRect(hx + s * 0.03f, hy - s * 0.10f, hx + s * 0.14f, hy + s * 0.02f, 3f, 3f, paint)
+            }
+            HeldProp.SUITCASE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#334155")
+                canvas.drawRoundRect(hx - s * 0.18f, hy + s * 0.06f, hx + s * 0.18f, hy + s * 0.30f, 8f, 8f, paint)
+                paint.color = Color.parseColor("#FBBF24")
+                canvas.drawRect(hx - s * 0.04f, hy + s * 0.08f, hx + s * 0.04f, hy + s * 0.12f, paint)
+            }
+            HeldProp.MICROPHONE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#1E293B")
+                canvas.drawRoundRect(hx - s * 0.025f, hy - s * 0.14f, hx + s * 0.025f, hy + s * 0.08f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRoundRect(hx - s * 0.055f, hy - s * 0.19f, hx + s * 0.055f, hy - s * 0.10f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#334155")
+                canvas.drawCircle(hx, hy - s * 0.21f, s * 0.052f, paint)
+            }
+            HeldProp.OAR -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.036f).coerceAtLeast(3f)
+                paint.strokeCap = Paint.Cap.ROUND
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawLine(hx - s * 0.02f, hy - s * 0.44f, hx + s * 0.08f, hy + s * 0.40f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#B45309")
+                canvas.drawOval(hx + s * 0.01f, hy + s * 0.30f, hx + s * 0.17f, hy + s * 0.58f, paint)
+            }
+            HeldProp.LETTER -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#FEF9C3")
+                canvas.drawRoundRect(hx - s * 0.12f, hy - s * 0.09f, hx + s * 0.12f, hy + s * 0.07f, 3f, 3f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2f
+                paint.color = Color.parseColor("#B45309")
+                canvas.drawLine(hx - s * 0.12f, hy - s * 0.09f, hx, hy + s * 0.01f, paint)
+                canvas.drawLine(hx + s * 0.12f, hy - s * 0.09f, hx, hy + s * 0.01f, paint)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawCircle(hx, hy + s * 0.01f, s * 0.020f, paint)
+            }
+            HeldProp.WATER_BOTTLE -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#BAE6FD")
+                canvas.drawRoundRect(hx - s * 0.055f, hy - s * 0.14f, hx + s * 0.055f, hy + s * 0.08f, 6f, 6f, paint)
+                paint.color = Color.parseColor("#0284C7")
+                canvas.drawRect(hx - s * 0.055f, hy - s * 0.04f, hx + s * 0.055f, hy + s * 0.02f, paint)
+                paint.color = Color.parseColor("#1D4ED8")
+                canvas.drawRoundRect(hx - s * 0.03f, hy - s * 0.18f, hx + s * 0.03f, hy - s * 0.14f, 2f, 2f, paint)
+            }
+            HeldProp.CRUTCH -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (s * 0.030f).coerceAtLeast(2.6f)
+                paint.color = Color.parseColor("#64748B")
+                canvas.drawLine(hx - s * 0.05f, hy - s * 0.18f, hx, hy + s * 0.56f, paint)
+                canvas.drawLine(hx + s * 0.05f, hy - s * 0.18f, hx, hy + s * 0.56f, paint)
+                paint.strokeWidth = (s * 0.044f).coerceAtLeast(4f)
+                paint.color = Color.parseColor("#334155")
+                canvas.drawLine(hx - s * 0.08f, hy - s * 0.18f, hx + s * 0.08f, hy - s * 0.18f, paint)
+            }
+            HeldProp.HEAD_BASKET -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                val bPath = Path().apply {
+                    moveTo(hx - s * 0.24f, hy - s * 0.08f)
+                    lineTo(hx + s * 0.24f, hy - s * 0.08f)
+                    lineTo(hx + s * 0.17f, hy + s * 0.05f)
+                    lineTo(hx - s * 0.17f, hy + s * 0.05f)
+                    close()
+                }
+                canvas.drawPath(bPath, paint)
+                paint.color = Color.parseColor("#16A34A")
+                canvas.drawCircle(hx - s * 0.09f, hy - s * 0.10f, s * 0.065f, paint)
+                paint.color = Color.parseColor("#EF4444")
+                canvas.drawCircle(hx + s * 0.02f, hy - s * 0.11f, s * 0.060f, paint)
+                paint.color = Color.parseColor("#F59E0B")
+                canvas.drawCircle(hx + s * 0.11f, hy - s * 0.09f, s * 0.055f, paint)
             }
             HeldProp.NONE -> Unit
         }
@@ -3741,6 +4698,40 @@ object SceneRenderer2D {
                 paint.strokeWidth = (headR * 0.10f).coerceAtLeast(2f)
                 paint.color = Color.parseColor("#DC2626")
                 canvas.drawLine(-torsoW * 0.52f, shoulderY + headR * 0.08f, torsoW * 0.56f, shoulderY + headR * 1.48f, paint)
+            }
+            TraditionalDetail.MATHAL_HAT -> {
+                // Iconic woven bamboo farmer hat (বাঁশের মাথাল)
+                val hat = Path().apply {
+                    moveTo(-headR * 1.65f, headCy - headR * 0.42f)
+                    lineTo(0f, headCy - headR * 1.68f)
+                    lineTo(headR * 1.65f, headCy - headR * 0.42f)
+                    close()
+                }
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#D97706")
+                canvas.drawPath(hat, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = (headR * 0.08f).coerceAtLeast(1.8f)
+                paint.color = Color.parseColor("#78350F")
+                canvas.drawPath(hat, paint)
+                for (r in 1..2) {
+                    val yLine = headCy - headR * (0.42f + r * 0.36f)
+                    val hw = headR * (1.65f - r * 0.48f)
+                    canvas.drawLine(-hw, yLine, hw, yLine, paint)
+                }
+            }
+            TraditionalDetail.GROOM_PAGRI -> {
+                // Festive Bangladeshi groom pagri / turban
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRoundRect(-headR * 1.10f, headCy - headR * 1.38f, headR * 1.10f, headCy - headR * 0.52f, headR * 0.42f, headR * 0.42f, paint)
+                paint.color = Color.parseColor("#F59E0B")
+                canvas.drawRoundRect(-headR * 1.02f, headCy - headR * 1.02f, headR * 1.02f, headCy - headR * 0.80f, 8f, 8f, paint)
+                // Jeweled brooch & kalgi feather
+                paint.color = Color.parseColor("#FEF08A")
+                canvas.drawCircle(0f, headCy - headR * 0.92f, headR * 0.20f, paint)
+                paint.color = Color.WHITE
+                canvas.drawOval(-headR * 0.14f, headCy - headR * 1.78f, headR * 0.14f, headCy - headR * 1.08f, paint)
             }
         }
         paint.style = prevStyle
@@ -3942,7 +4933,7 @@ object SceneRenderer2D {
                 val count = 28
                 for (i in 0 until count) {
                     val ang = (i.toFloat() / count) * 2.0 * PI + sin(timeSec * 12f + i) * 0.03
-                    val innerR = maxR * (0.48f + 0.16f * sin(timeSec * 18f + i * 2.1f).toFloat())
+                    val innerR = maxR * (0.48f + 0.16f * sin(timeSec * 18f + i * 2.1f))
                     paint.strokeWidth = if (i % 3 == 0) 4.5f else 2.4f
                     paint.color = Color.argb(if (i % 2 == 0) 170 else 95, 255, 255, 255)
                     canvas.drawLine(
@@ -4049,5 +5040,503 @@ object SceneRenderer2D {
         }
         paint.style = prevStyle
         paint.strokeWidth = prevStroke
+    }
+
+    internal fun emotionEmoji(emotion: EmotionType): String = when (emotion) {
+        EmotionType.JOY -> "😄"
+        EmotionType.CALM -> "✨"
+        EmotionType.EXCITED -> "🔥"
+        EmotionType.TENSE -> "😨"
+        EmotionType.SAD -> "😢"
+        EmotionType.ANGRY -> "😡"
+        EmotionType.MYSTERY -> "🌙"
+    }
+
+    internal fun drawFestiveDecor(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        effect: FestiveDecorEffect,
+        timeSec: Float,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        val prevStroke = paint.strokeWidth
+        when (effect) {
+            FestiveDecorEffect.NONE -> Unit
+            FestiveDecorEffect.EID_MOON_STARS -> {
+                val mx = w * 0.80f
+                val my = h * 0.18f
+                val r = (minOf(w, h) * 0.075f).coerceIn(22f, 64f)
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(60, 254, 240, 138)
+                canvas.drawCircle(mx, my, r * 1.55f, paint)
+                paint.color = Color.parseColor("#FEF08A")
+                canvas.drawCircle(mx, my, r, paint)
+                paint.color = Color.parseColor("#0F172A")
+                canvas.drawCircle(mx + r * 0.34f, my - r * 0.16f, r * 0.84f, paint)
+                // Twinkling stars
+                val starPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    textAlign = Paint.Align.CENTER
+                    textSize = (minOf(w, h) * 0.04f).coerceIn(14f, 34f)
+                }
+                listOf(0.18f to 0.14f, 0.34f to 0.10f, 0.62f to 0.12f, 0.89f to 0.28f).forEachIndexed { idx, (fx, fy) ->
+                    val tw = (0.45f + 0.55f * ((sin(timeSec * 4.5f + idx * 1.9f) + 1f) * 0.5f))
+                    starPaint.color = Color.argb((tw * 255).toInt(), 254, 240, 138)
+                    canvas.drawText("✦", w * fx, h * fy, starPaint)
+                }
+            }
+            FestiveDecorEffect.WEDDING_LIGHTS -> {
+                // Warm draped fairy light garlands along top arch
+                val colors = listOf("#F59E0B", "#EF4444", "#22D3EE", "#10B981", "#F472B6")
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f
+                paint.color = Color.argb(145, 254, 243, 199)
+                val cord = Path().apply {
+                    moveTo(0f, h * 0.06f)
+                    quadTo(w * 0.25f, h * 0.17f, w * 0.5f, h * 0.07f)
+                    quadTo(w * 0.75f, h * 0.17f, w, h * 0.06f)
+                }
+                canvas.drawPath(cord, paint)
+                paint.style = Paint.Style.FILL
+                for (i in 0..14) {
+                    val t = i / 14f
+                    val lx = w * t
+                    val localT = if (t < 0.5f) t * 2f else (t - 0.5f) * 2f
+                    val ly = h * 0.06f + sin(localT * PI).toFloat() * h * 0.065f
+                    val c = Color.parseColor(colors[i % colors.size])
+                    val tw = 0.65f + 0.35f * sin(timeSec * 5f + i * 1.2f)
+                    paint.color = Color.argb((tw * 80).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+                    canvas.drawCircle(lx, ly, (minOf(w, h) * 0.028f).coerceIn(8f, 22f), paint)
+                    paint.color = Color.argb((tw * 255).toInt(), Color.red(c), Color.green(c), Color.blue(c))
+                    canvas.drawCircle(lx, ly, (minOf(w, h) * 0.011f).coerceIn(4f, 9f), paint)
+                }
+            }
+            FestiveDecorEffect.BOISHAKH_LANTERNS -> {
+                // Floating glowing Boishakh paper lanterns (Fanush)
+                listOf(0.16f, 0.38f, 0.66f, 0.84f).forEachIndexed { idx, fx ->
+                    val lx = w * fx + sin(timeSec * 1.1f + idx * 1.8f) * w * 0.018f
+                    val ly = h * (0.28f - ((timeSec * 0.045f + idx * 0.27f) % 0.24f))
+                    val r = (minOf(w, h) * (0.036f + (idx % 2) * 0.010f)).coerceIn(12f, 34f)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.argb(65, 245, 158, 11)
+                    canvas.drawCircle(lx, ly, r * 1.65f, paint)
+                    paint.color = if (idx % 2 == 0) Color.parseColor("#EF4444") else Color.parseColor("#F59E0B")
+                    canvas.drawRoundRect(lx - r * 0.72f, ly - r * 0.95f, lx + r * 0.72f, ly + r * 0.75f, r * 0.55f, r * 0.55f, paint)
+                    paint.color = Color.parseColor("#FEF08A")
+                    canvas.drawCircle(lx, ly + r * 0.68f, r * 0.26f, paint)
+                }
+            }
+            FestiveDecorEffect.ALPANA_GLOW -> {
+                // Subtle festive radial alpana motif framing bottom corners
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f
+                listOf(0f to h, w to h).forEach { (cx, cy) ->
+                    val baseR = minOf(w, h) * 0.24f
+                    paint.color = Color.argb(115, 254, 243, 199)
+                    canvas.drawCircle(cx, cy, baseR, paint)
+                    paint.color = Color.argb(95, 239, 68, 68)
+                    canvas.drawCircle(cx, cy, baseR * 0.78f, paint)
+                    paint.color = Color.argb(120, 245, 158, 11)
+                    for (k in 0 until 12) {
+                        val a = k * (PI / 6.0) + timeSec * 0.12
+                        val px = cx + cos(a).toFloat() * baseR * 0.90f
+                        val py = cy + sin(a).toFloat() * baseR * 0.90f
+                        canvas.drawCircle(px, py, baseR * 0.08f, paint)
+                    }
+                }
+            }
+        }
+        paint.style = prevStyle
+        paint.strokeWidth = prevStroke
+    }
+
+    internal fun drawDualFaceOffFrame(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        val prevStroke = paint.strokeWidth
+        // Dramatic diagonal split line down the middle
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (minOf(w, h) * 0.016f).coerceIn(5f, 14f)
+        paint.color = Color.parseColor("#0F172A")
+        canvas.drawLine(w * 0.54f, 0f, w * 0.46f, h, paint)
+        paint.strokeWidth = (minOf(w, h) * 0.007f).coerceIn(2.5f, 6f)
+        paint.color = Color.parseColor("#F59E0B")
+        canvas.drawLine(w * 0.54f, 0f, w * 0.46f, h, paint)
+        // Center VS clash emblem
+        val r = (minOf(w, h) * 0.072f).coerceIn(24f, 58f)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.parseColor("#DC2626")
+        canvas.drawCircle(w * 0.5f, h * 0.46f, r, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = 4f
+        paint.color = Color.parseColor("#FEF08A")
+        canvas.drawCircle(w * 0.5f, h * 0.46f, r, paint)
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.WHITE
+            textSize = r * 0.92f
+            typeface = studioTypeface(true)
+            textAlign = Paint.Align.CENTER
+        }
+        canvas.drawText("VS", w * 0.5f, h * 0.46f + tp.textSize * 0.34f, tp)
+        paint.style = prevStyle
+        paint.strokeWidth = prevStroke
+    }
+
+    internal fun drawCinemaLetterboxAndCounter(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        letterbox: Boolean,
+        showCounter: Boolean,
+        sceneIndex: Int,
+        totalScenes: Int,
+        sceneOrder: Int,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        paint.style = Paint.Style.FILL
+        if (letterbox) {
+            val barH = h * 0.095f
+            paint.color = Color.BLACK
+            canvas.drawRect(0f, 0f, w, barH, paint)
+            canvas.drawRect(0f, h - barH, w, h, paint)
+        }
+        if (showCounter) {
+            val cur = if (sceneIndex >= 0 && totalScenes > 0) sceneIndex + 1 else sceneOrder
+            val label = if (totalScenes > 0) "দৃশ্য $cur/$totalScenes" else "দৃশ্য $cur"
+            val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.parseColor("#FEF08A")
+                textSize = (minOf(w, h) * 0.032f).coerceIn(12f, 24f)
+                typeface = studioTypeface(true)
+                textAlign = Paint.Align.LEFT
+            }
+            val padX = 18f
+            val padY = 12f
+            val tw = tp.measureText(label) + padX * 2f
+            val th = tp.textSize + padY * 1.4f
+            val left = 18f
+            val top = if (letterbox) h * 0.095f + 12f else 18f
+            paint.color = Color.argb(190, 15, 23, 42)
+            canvas.drawRoundRect(left, top, left + tw, top + th, th * 0.45f, th * 0.45f, paint)
+            canvas.drawText(label, left + padX, top + th * 0.68f, tp)
+        }
+        paint.style = prevStyle
+    }
+
+    internal fun drawLightRays(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        effect: LightRayEffect,
+        timeSec: Float,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        val prevShader = paint.shader
+        paint.style = Paint.Style.FILL
+        when (effect) {
+            LightRayEffect.NONE -> Unit
+            LightRayEffect.MORNING_RAYS -> {
+                val sway = sin(timeSec * 0.4f) * w * 0.03f
+                for (i in 0 until 4) {
+                    val ox = w * (0.04f + i * 0.11f) + sway
+                    val spreadTop = w * 0.045f
+                    val spreadBot = w * (0.14f + (i % 2) * 0.05f)
+                    val rayAlpha = (36 + (sin(timeSec * 0.9f + i * 1.3f) * 14).toInt()).coerceIn(18, 60)
+                    val path = Path().apply {
+                        moveTo(ox, 0f)
+                        lineTo(ox + spreadTop, 0f)
+                        lineTo(ox + w * 0.34f + spreadBot, h)
+                        lineTo(ox + w * 0.24f, h)
+                        close()
+                    }
+                    paint.shader = LinearGradient(
+                        ox, 0f, ox + w * 0.30f, h,
+                        intArrayOf(Color.argb(rayAlpha, 254, 249, 195), Color.argb(0, 254, 249, 195)),
+                        floatArrayOf(0f, 0.92f),
+                        Shader.TileMode.CLAMP
+                    )
+                    canvas.drawPath(path, paint)
+                }
+            }
+            LightRayEffect.GOLDEN_FLARE -> {
+                val sunX = w * 0.82f
+                val sunY = h * 0.18f
+                val maxR = maxOf(w, h) * 0.42f
+                val pulse = 0.88f + 0.12f * sin(timeSec * 1.1f)
+                paint.shader = RadialGradient(
+                    sunX, sunY, maxR * pulse,
+                    intArrayOf(
+                        Color.argb(145, 254, 240, 138),
+                        Color.argb(65, 245, 158, 11),
+                        Color.argb(0, 234, 88, 12)
+                    ),
+                    floatArrayOf(0f, 0.38f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawCircle(sunX, sunY, maxR * pulse, paint)
+                paint.shader = null
+                // Diagonal bokeh lens ghosts
+                val ghosts = listOf(0.26f to 0.042f, 0.48f to 0.068f, 0.68f to 0.032f)
+                ghosts.forEachIndexed { idx, (t, radF) ->
+                    val gx = sunX + (w * 0.12f - sunX) * t
+                    val gy = sunY + (h * 0.82f - sunY) * t
+                    val r = minOf(w, h) * radF
+                    paint.color = when (idx % 3) {
+                        0 -> Color.argb(48, 253, 224, 71)
+                        1 -> Color.argb(38, 251, 146, 60)
+                        else -> Color.argb(36, 34, 211, 238)
+                    }
+                    canvas.drawCircle(gx, gy, r, paint)
+                }
+            }
+            LightRayEffect.STREET_LAMP_BEAM -> {
+                val lx = w * 0.78f
+                val topY = h * 0.12f
+                val flicker = 0.90f + 0.10f * sin(timeSec * 6.5f)
+                val cone = Path().apply {
+                    moveTo(lx - w * 0.025f, topY)
+                    lineTo(lx + w * 0.025f, topY)
+                    lineTo(lx + w * 0.24f, h * 0.92f)
+                    lineTo(lx - w * 0.30f, h * 0.92f)
+                    close()
+                }
+                paint.shader = LinearGradient(
+                    lx, topY, lx, h * 0.92f,
+                    intArrayOf(
+                        Color.argb((115 * flicker).toInt(), 254, 240, 138),
+                        Color.argb((42 * flicker).toInt(), 251, 191, 36),
+                        Color.argb(0, 251, 191, 36)
+                    ),
+                    floatArrayOf(0f, 0.45f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                canvas.drawPath(cone, paint)
+                paint.shader = null
+                paint.color = Color.argb((180 * flicker).toInt(), 254, 249, 195)
+                canvas.drawCircle(lx, topY, (minOf(w, h) * 0.028f).coerceIn(8f, 22f), paint)
+            }
+        }
+        paint.shader = prevShader
+        paint.style = prevStyle
+    }
+
+    internal fun drawStampBadge(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        text: String,
+        progress: Float,
+        paint: Paint
+    ) {
+        val clean = text.trim().take(18)
+        if (clean.isEmpty()) return
+        val prevStyle = paint.style
+        val prevStroke = paint.strokeWidth
+        val enter = (progress / 0.16f).coerceIn(0f, 1f)
+        val bounce = if (enter < 1f) 1.55f - 0.55f * (1f - (1f - enter) * (1f - enter)) else 1.0f
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.parseColor("#DC2626")
+            textSize = (minOf(w, h) * 0.044f).coerceIn(15f, 34f)
+            typeface = studioTypeface(true)
+            textAlign = Paint.Align.CENTER
+        }
+        val tw = tp.measureText(clean)
+        val padX = (minOf(w, h) * 0.028f).coerceIn(12f, 26f)
+        val padY = (minOf(w, h) * 0.015f).coerceIn(7f, 15f)
+        val bw = tw + padX * 2f
+        val bh = tp.textSize + padY * 2f
+        val cx = w - bw * 0.56f - (w * 0.04f)
+        val cy = h * 0.18f + bh * 0.25f
+
+        canvas.save()
+        canvas.translate(cx, cy)
+        canvas.rotate(-12f)
+        canvas.scale(bounce, bounce)
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb(215, 254, 242, 242)
+        canvas.drawRoundRect(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f, 12f, 12f, paint)
+        paint.style = Paint.Style.STROKE
+        paint.strokeWidth = (minOf(w, h) * 0.006f).coerceIn(2.5f, 5f)
+        paint.color = Color.parseColor("#DC2626")
+        canvas.drawRoundRect(-bw / 2f, -bh / 2f, bw / 2f, bh / 2f, 12f, 12f, paint)
+        paint.strokeWidth = (paint.strokeWidth * 0.45f).coerceAtLeast(1.2f)
+        canvas.drawRoundRect(-bw / 2f + 6f, -bh / 2f + 6f, bw / 2f - 6f, bh / 2f - 6f, 8f, 8f, paint)
+        canvas.drawText(clean, 0f, tp.textSize * 0.34f, tp)
+        canvas.restore()
+
+        paint.style = prevStyle
+        paint.strokeWidth = prevStroke
+    }
+
+    internal fun drawEmojiRain(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        effect: EmojiRainEffect,
+        timeSec: Float,
+        paint: Paint
+    ) {
+        if (effect == EmojiRainEffect.NONE || effect.symbol.isEmpty()) return
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            textAlign = Paint.Align.CENTER
+        }
+        for (i in 0 until 16) {
+            val s = i * 1.73f
+            val px = (((i * 0.137f) + sin(timeSec * 0.9f + s) * 0.05f) % 1f + 1f) % 1f * w
+            val py = ((i * 0.19f + timeSec * (0.20f + (i % 3) * 0.05f)) % 1.12f - 0.06f) * h
+            tp.textSize = (minOf(w, h) * (0.044f + (i % 3) * 0.014f)).coerceIn(16f, 40f)
+            tp.alpha = 215
+            canvas.save()
+            canvas.translate(px, py)
+            canvas.rotate(sin(timeSec * 1.8f + s) * 20f)
+            canvas.drawText(effect.symbol, 0f, 0f, tp)
+            canvas.restore()
+        }
+    }
+
+    internal fun drawNamePlate(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        text: String,
+        progress: Float,
+        paint: Paint
+    ) {
+        val clean = text.trim().take(42)
+        if (clean.isEmpty()) return
+        val enter = (progress / 0.16f).coerceIn(0f, 1f)
+        val exit = ((1f - progress) / 0.16f).coerceIn(0f, 1f)
+        val alpha = minOf(enter, exit).coerceIn(0f, 1f)
+        val slideX = -(1f - enter) * w * 0.35f
+        val tp = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.argb((alpha * 255).toInt(), 255, 255, 255)
+            textSize = (minOf(w, h) * 0.036f).coerceIn(13f, 28f)
+            typeface = studioTypeface(true)
+            textAlign = Paint.Align.LEFT
+        }
+        val tw = tp.measureText(clean)
+        val bh = tp.textSize * 1.85f
+        val bw = (tw + 44f).coerceAtMost(w * 0.84f)
+        val left = 22f + slideX
+        val top = h * 0.72f
+        val prevStyle = paint.style
+        paint.style = Paint.Style.FILL
+        paint.color = Color.argb((alpha * 220).toInt(), 15, 23, 42)
+        canvas.drawRoundRect(left, top, left + bw, top + bh, 12f, 12f, paint)
+        paint.color = Color.argb((alpha * 255).toInt(), 245, 158, 11)
+        canvas.drawRoundRect(left, top, left + 8f, top + bh, 6f, 6f, paint)
+        canvas.drawText(clean, left + 22f, top + bh * 0.64f, tp)
+        paint.style = prevStyle
+    }
+
+    internal fun drawWarmthAndVignette(
+        canvas: Canvas,
+        w: Float,
+        h: Float,
+        warmth: Float,
+        vignette: Float,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        val prevShader = paint.shader
+        paint.style = Paint.Style.FILL
+        if (abs(warmth) > 0.02f) {
+            val a = (abs(warmth).coerceIn(0f, 1f) * 68f).toInt()
+            paint.color = if (warmth > 0f) Color.argb(a, 245, 158, 11) else Color.argb(a, 56, 189, 248)
+            canvas.drawRect(0f, 0f, w, h, paint)
+        }
+        if (vignette > 0.02f) {
+            val vAlpha = (vignette.coerceIn(0f, 1f) * 190f).toInt()
+            paint.shader = RadialGradient(
+                w * 0.5f, h * 0.5f, maxOf(w, h) * 0.68f,
+                intArrayOf(Color.TRANSPARENT, Color.argb(vAlpha, 0, 0, 0)),
+                floatArrayOf(0.45f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, 0f, w, h, paint)
+            paint.shader = null
+        }
+        paint.shader = prevShader
+        paint.style = prevStyle
+    }
+
+    internal fun drawCharacterAura(
+        canvas: Canvas,
+        baseSize: Float,
+        aura: CharacterAuraEffect,
+        timeSec: Float,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        val pulse = 0.88f + 0.14f * sin(timeSec * 8f)
+        when (aura) {
+            CharacterAuraEffect.NONE -> Unit
+            CharacterAuraEffect.FIRE_ANGER -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(95, 239, 68, 68)
+                canvas.drawOval(-baseSize * 0.62f * pulse, -baseSize * 0.86f * pulse, baseSize * 0.62f * pulse, baseSize * 0.70f, paint)
+                paint.color = Color.argb(75, 245, 158, 11)
+                canvas.drawOval(-baseSize * 0.48f * pulse, -baseSize * 0.72f * pulse, baseSize * 0.48f * pulse, baseSize * 0.62f, paint)
+            }
+            CharacterAuraEffect.GOLDEN_HERO -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(95, 254, 240, 138)
+                canvas.drawOval(-baseSize * 0.66f * pulse, -baseSize * 0.88f * pulse, baseSize * 0.66f * pulse, baseSize * 0.72f, paint)
+            }
+            CharacterAuraEffect.ELECTRIC_SHOCK -> {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3.5f
+                paint.color = Color.argb(215, 56, 189, 248)
+                for (i in 0..3) {
+                    val ang = i * (PI / 2.0) + timeSec * 4.0
+                    val r0 = baseSize * 0.44f
+                    val r1 = baseSize * 0.78f * pulse
+                    canvas.drawLine(
+                        cos(ang).toFloat() * r0, sin(ang).toFloat() * r0,
+                        cos(ang + 0.25).toFloat() * r1, sin(ang + 0.25).toFloat() * r1,
+                        paint
+                    )
+                }
+            }
+            CharacterAuraEffect.SAD_BLUE_RAIN -> {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(190, 71, 85, 105)
+                canvas.drawOval(-baseSize * 0.42f, -baseSize * 1.12f, baseSize * 0.42f, -baseSize * 0.86f, paint)
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 2.5f
+                paint.color = Color.argb(180, 96, 165, 250)
+                for (i in -2..2) {
+                    val rx = i * baseSize * 0.14f
+                    val ry = -baseSize * 0.86f + ((timeSec * 3f + i * 0.3f) % 1f) * baseSize * 0.32f
+                    canvas.drawLine(rx, ry, rx, ry + baseSize * 0.10f, paint)
+                }
+            }
+        }
+        paint.style = prevStyle
+    }
+
+    internal fun drawFootstepDust(
+        canvas: Canvas,
+        baseSize: Float,
+        timeSec: Float,
+        paint: Paint
+    ) {
+        val prevStyle = paint.style
+        paint.style = Paint.Style.FILL
+        for (i in 0..2) {
+            val t = (timeSec * 2.2f + i * 0.33f) % 1f
+            val dx = -baseSize * (0.20f + t * 0.45f)
+            val dy = baseSize * (0.66f - t * 0.16f)
+            val r = baseSize * (0.06f + t * 0.08f)
+            paint.color = Color.argb(((1f - t) * 115).toInt(), 214, 211, 209)
+            canvas.drawCircle(dx, dy, r, paint)
+        }
+        paint.style = prevStyle
     }
 }

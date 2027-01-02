@@ -8,7 +8,6 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
 import android.graphics.RectF
-import android.graphics.Typeface
 import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
@@ -21,7 +20,6 @@ import android.util.Log
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.ExportQuality
 import com.example.data.model.StudioProject
-import com.example.data.model.TransitionType
 import com.example.data.model.VisualMode
 import com.example.data.model.applyTimelineAnimations
 import com.example.ui.renderer.SceneRenderer2D
@@ -63,7 +61,8 @@ object VideoExporter {
         val showProgressBar: Boolean = false,
         val progressBarAtTop: Boolean = true,
         val bitrateMultiplier: Float = 1.0f,
-        val fps: Int = 24
+        val fps: Int = 24,
+        val outroQuoteText: String = ""
     )
 
     suspend fun exportProjectToMp4(
@@ -252,7 +251,9 @@ object VideoExporter {
                         showSubtitle = true,
                         subtitleSizeSp = project.subtitleSizeSp,
                         density = 2.6f,
-                        voiceAmplitude = voiceAmp
+                        voiceAmplitude = voiceAmp,
+                        sceneIndex = sceneIdx,
+                        totalScenes = project.scenes.size
                     )
                 } else {
                     SceneRenderer2D.drawScene(
@@ -266,7 +267,9 @@ object VideoExporter {
                         showSubtitle = true,
                         subtitleSizeSp = project.subtitleSizeSp,
                         density = 2.6f,
-                        voiceAmplitude = voiceAmp
+                        voiceAmplitude = voiceAmp,
+                        sceneIndex = sceneIdx,
+                        totalScenes = project.scenes.size
                     )
                 }
             }
@@ -308,7 +311,8 @@ object VideoExporter {
                                 channelName = config.channelName,
                                 channelTagline = config.channelTagline,
                                 templateId = config.brandingTemplateId,
-                                showSubscribeCta = config.showSubscribeCta
+                                showSubscribeCta = config.showSubscribeCta,
+                                outroQuoteText = config.outroQuoteText
                             )
                         }
                         else -> {

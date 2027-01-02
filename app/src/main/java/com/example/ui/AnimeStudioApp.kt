@@ -538,6 +538,7 @@ fun AnimeStudioApp(
                                     onApplyBackgroundAll = viewModel::applyBackgroundToAllScenes,
                                     onTrimLongScenes = viewModel::trimLongScenesForPacing,
                                     onAutoSyncDurations = viewModel::autoSyncSceneDurations,
+                                    onApplyColorGradingPack = viewModel::applyColorGradingPack,
                                     onShowInfo = viewModel::showInfo
                                 )
                             } else {

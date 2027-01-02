@@ -122,6 +122,22 @@ fun CharacterAction.localizedLabel(lang: AppLanguage): String = if (lang == AppL
     CharacterAction.CRY -> "Cry"
     CharacterAction.ANGRY_GESTURE -> "Angry"
     CharacterAction.SURPRISED -> "Surprised"
+    CharacterAction.HEAD_HOLD_STRESS -> "Stressed"
+    CharacterAction.POINT_WARNING -> "Pointing"
+    CharacterAction.SALAM_SALUTE -> "Salam / Salute"
+    CharacterAction.PLEAD_HANDS -> "Pleading"
+    CharacterAction.HANDS_ON_HIPS -> "Hands on Hips"
+    CharacterAction.SCRATCH_HEAD -> "Scratch Head"
+    CharacterAction.PHONE_CALL -> "Phone Call"
+    CharacterAction.WAVE_NO -> "Wave No"
+    CharacterAction.BEATING_CHEST_CRY -> "Chest Cry"
+    CharacterAction.CALL_RICKSHAW -> "Call Rickshaw"
+    CharacterAction.PRAY_DUA -> "Pray / Dua"
+    CharacterAction.SIP_TEA -> "Sip Tea"
+    CharacterAction.CLAP -> "Clap"
+    CharacterAction.SHY_LAUGH -> "Shy Laugh"
+    CharacterAction.STRETCH_YAWN -> "Stretch / Yawn"
+    CharacterAction.SHIVER -> "Shiver"
 }
 
 fun EmotionType.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
@@ -198,6 +214,33 @@ fun com.example.data.model.ActionOverlayEffect.localizedLabel(lang: AppLanguage)
     if (lang == AppLanguage.EN) labelEn else labelBn
 
 fun com.example.data.model.VoiceSpacePreset.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.FestiveDecorEffect.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.LightRayEffect.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.local.OutroCtaStyle.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.EmojiRainEffect.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.CharacterAuraEffect.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.SpeechBubbleStyle.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.BodyBuild.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.FootwearStyle.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.EN) labelEn else labelBn
+
+fun com.example.data.model.EyeGazeDirection.localizedLabel(lang: AppLanguage): String =
     if (lang == AppLanguage.EN) labelEn else labelBn
 
 fun BgMusicPreset.localizedLabel(lang: AppLanguage): String = if (lang == AppLanguage.BN) labelBn else when (this) {
@@ -319,3 +362,6 @@ fun StarterTemplate.localizedBadge(lang: AppLanguage): String = if (lang == AppL
     "robot_future" -> "3D"
     else -> badge
 }
+
+fun com.example.data.model.FaceShape.localizedLabel(lang: AppLanguage): String =
+    if (lang == AppLanguage.BN) labelBn else labelEn

@@ -15,9 +15,14 @@ import com.example.data.model.AccessoryStyle
 import com.example.data.model.CameraAngle
 import com.example.data.model.CameraMove
 import com.example.data.model.CharacterAction
+import com.example.data.model.CharacterAuraEffect
 import com.example.data.model.ClothingStyle
+import com.example.data.model.EmojiRainEffect
 import com.example.data.model.EmotionType
+import com.example.data.model.EyeGazeDirection
+import com.example.data.model.FootwearStyle
 import com.example.data.model.HairStyle
+import com.example.data.model.LightRayEffect
 import com.example.data.model.PropType
 import com.example.data.model.RigJoint
 import com.example.data.model.SceneCharacter
@@ -58,10 +63,13 @@ object SceneRenderer3D {
         showSubtitle: Boolean = true,
         subtitleSizeSp: Float = 18f,
         density: Float = 2.5f,
-        voiceAmplitude: Float = -1f
+        voiceAmplitude: Float = -1f,
+        sceneIndex: Int = 0,
+        totalScenes: Int = 0
     ) {
         if (width <= 1f || height <= 1f) return
         val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+        val effTime = timeSec * scene.playbackSpeed.coerceIn(0.55f, 1.6f)
         val accent = parseHex(scene.accentColorHex, Color.parseColor("#22D3EE"))
 
         // Deep 3D studio sky gradient (or center-cropped AI-generated background image)
@@ -75,7 +83,7 @@ object SceneRenderer3D {
         paint.shader = null
 
         val hasBackdrop = uploadedBitmap != null && !uploadedBitmap.isRecycled && uploadedBitmap.width > 0 && uploadedBitmap.height > 0
-        if (hasBackdrop && uploadedBitmap != null) {
+        if (hasBackdrop) {
             val bmpRatio = uploadedBitmap.width.toFloat() / uploadedBitmap.height.toFloat()
             val viewRatio = width / height
             val srcRect = if (bmpRatio > viewRatio) {
@@ -117,7 +125,14 @@ object SceneRenderer3D {
         canvas.drawRect(0f, 0f, width, height, paint)
         paint.shader = null
 
-        val angle = scene.cameraAngle
+        val angle = if (scene.autoShotRhythm) {
+            val clamped = progress.coerceIn(0f, 1f)
+            when {
+                clamped < 0.34f -> CameraAngle.WIDE_ESTABLISHING
+                clamped < 0.68f -> CameraAngle.MEDIUM_SHOT
+                else -> CameraAngle.CLOSE_UP
+            }
+        } else scene.cameraAngle
         val yawBase = when (angle) {
             CameraAngle.OVER_SHOULDER -> 0.42f
             CameraAngle.LOW_ANGLE -> -0.10f
@@ -136,7 +151,7 @@ object SceneRenderer3D {
         val yaw = yawBase + speakerYawBias + when (scene.cameraMove) {
             CameraMove.PAN_LEFT -> -0.35f + 0.7f * progress
             CameraMove.PAN_RIGHT -> 0.35f - 0.7f * progress
-            else -> sin(timeSec * 0.45f) * 0.18f
+            else -> sin(effTime * 0.45f) * 0.18f
         }
         val distBase = when (angle) {
             CameraAngle.WIDE_ESTABLISHING -> 8.2f
@@ -200,7 +215,13 @@ object SceneRenderer3D {
 
         // Living Background Animation (Birds, Rickshaw, Boat, Swaying Trees)
         if (scene.backgroundLife != com.example.data.model.BackgroundLifeEffect.NONE) {
-            SceneRenderer2D.drawBackgroundLife(canvas, width, height, scene.backgroundLife, timeSec, paint)
+            SceneRenderer2D.drawBackgroundLife(canvas, width, height, scene.backgroundLife, effTime, paint)
+        }
+        if (scene.festiveDecor != com.example.data.model.FestiveDecorEffect.NONE) {
+            SceneRenderer2D.drawFestiveDecor(canvas, width, height, scene.festiveDecor, effTime, paint)
+        }
+        if (scene.dualFaceOffMode) {
+            SceneRenderer2D.drawDualFaceOffFrame(canvas, width, height, paint)
         }
 
         // 1. 3D Floor Grid (subtle over AI backdrop, stronger in pure studio mode)
@@ -248,13 +269,17 @@ object SceneRenderer3D {
         // 2.5 Scene prop accent in 3D viewport
         if (scene.prop != PropType.NONE) {
             SceneRenderer2D.drawSceneProp2D(
-                canvas, width, height, scene.prop, timeSec, paint,
+                canvas, width, height, scene.prop, effTime, paint,
                 propX = scene.propX, propY = scene.propY, propScale = scene.propScale
             )
         }
 
         // 3. 3D Cartoon Characters with speaker spotlight & audio-synced lip-sync
         val activeSpeaker = scene.speakerName.trim()
+        val activeSpeakerChar = if (activeSpeaker.isNotBlank() && scene.characters.size >= 2) {
+            scene.characters.firstOrNull { it.name.trim().equals(activeSpeaker, ignoreCase = true) }
+        } else null
+        val activeSpeakerX = activeSpeakerChar?.x
         scene.characters.forEachIndexed { idx, character ->
             val isSpeaker = activeSpeaker.isBlank() ||
                 character.name.trim().equals(activeSpeaker, ignoreCase = true) ||
@@ -263,11 +288,16 @@ object SceneRenderer3D {
                 canvas = canvas,
                 c = character,
                 idx = idx,
-                timeSec = timeSec,
+                timeSec = effTime,
                 paint = paint,
                 project = ::project,
                 voiceAmplitude = if (isSpeaker) voiceAmplitude else -1f,
-                isActiveSpeaker = isSpeaker && activeSpeaker.isNotBlank() && scene.characters.size >= 2
+                isActiveSpeaker = isSpeaker && activeSpeaker.isNotBlank() && scene.characters.size >= 2,
+                footstepDustEnabled = scene.footstepDustEnabled,
+                autoLookAtSpeaker = scene.autoLookAtSpeaker,
+                listenerNodEnabled = scene.listenerNodEnabled,
+                breezeMotionEnabled = scene.breezeMotionEnabled,
+                speakerX = activeSpeakerX
             )
         }
 
@@ -278,9 +308,14 @@ object SceneRenderer3D {
             h = height,
             weather = scene.weatherEffect,
             emotion = scene.emotion,
-            timeSec = timeSec,
-            paint = paint
+            timeSec = effTime,
+            paint = paint,
+            intensity = scene.weatherIntensity
         )
+
+        if (scene.lightRayEffect != LightRayEffect.NONE) {
+            SceneRenderer2D.drawLightRays(canvas, width, height, scene.lightRayEffect, effTime, paint)
+        }
 
         if (hasDutchTilt) {
             canvas.restore()
@@ -296,11 +331,13 @@ object SceneRenderer3D {
         canvas.drawText("3D • দৃশ্য ${scene.order}", 40f, 51f, paint)
 
         if (showSubtitle && scene.showSubtitle) {
-            val subtitleText = if (scene.dialogue.isNotBlank()) {
+            val subtitleText = (if (scene.dialogue.isNotBlank()) {
                 if (scene.speakerName.isNotBlank()) "${scene.speakerName}: ${scene.dialogue}" else scene.dialogue
             } else {
                 scene.narration
-            }.trim()
+            }).trim().let { base ->
+                if (scene.autoEmojiSubtitle && base.isNotEmpty()) "$base ${SceneRenderer2D.emotionEmoji(scene.emotion)}" else base
+            }
             if (subtitleText.isNotEmpty()) {
                 SceneRenderer2D.drawSubtitleBox(
                     canvas = canvas,
@@ -322,23 +359,38 @@ object SceneRenderer3D {
         }
 
         if (scene.breakingTickerText.isNotBlank()) {
-            SceneRenderer2D.drawBreakingNewsTicker(canvas, width, height, scene.breakingTickerText, timeSec, paint)
+            SceneRenderer2D.drawBreakingNewsTicker(canvas, width, height, scene.breakingTickerText, effTime, paint)
         }
         val clampedP = progress.coerceIn(0f, 1f)
         if (scene.floatingCalloutText.isNotBlank()) {
             SceneRenderer2D.drawFloatingCalloutTitle(canvas, width, height, scene.floatingCalloutText, clampedP, paint)
         }
         if (scene.actionOverlay != com.example.data.model.ActionOverlayEffect.NONE) {
-            SceneRenderer2D.drawActionOverlay(canvas, width, height, scene.actionOverlay, timeSec, paint)
+            SceneRenderer2D.drawActionOverlay(canvas, width, height, scene.actionOverlay, effTime, paint)
         }
         if (scene.thoughtBubbleText.isNotBlank()) {
-            SceneRenderer2D.drawThoughtBubble(canvas, width, height, scene.thoughtBubbleText, width * 0.56f, height * 0.34f, clampedP, timeSec, paint)
+            SceneRenderer2D.drawThoughtBubble(canvas, width, height, scene.thoughtBubbleText, width * 0.56f, height * 0.34f, clampedP, effTime, paint)
         }
         if (scene.hookBadgeText.isNotBlank() || scene.hookCountdownEnabled) {
             SceneRenderer2D.drawHookAndCountdown(canvas, width, height, scene.hookBadgeText, scene.hookCountdownEnabled, clampedP, paint)
         }
         if (scene.timeJumpCardText.isNotBlank() && clampedP < 0.44f) {
             SceneRenderer2D.drawTimeJumpCard(canvas, width, height, scene.timeJumpCardText, clampedP / 0.44f, paint)
+        }
+        if (scene.stampBadgeText.isNotBlank()) {
+            SceneRenderer2D.drawStampBadge(canvas, width, height, scene.stampBadgeText, clampedP, paint)
+        }
+        if (scene.emojiRain != EmojiRainEffect.NONE) {
+            SceneRenderer2D.drawEmojiRain(canvas, width, height, scene.emojiRain, effTime, paint)
+        }
+        if (scene.namePlateText.isNotBlank()) {
+            SceneRenderer2D.drawNamePlate(canvas, width, height, scene.namePlateText, (clampedP / 0.72f).coerceIn(0f, 1f), paint)
+        }
+        if (scene.colorWarmth != 0f || scene.vignetteStrength > 0.01f) {
+            SceneRenderer2D.drawWarmthAndVignette(canvas, width, height, scene.colorWarmth, scene.vignetteStrength, paint)
+        }
+        if (scene.cinemaLetterbox || scene.showSceneCounter) {
+            SceneRenderer2D.drawCinemaLetterboxAndCounter(canvas, width, height, scene.cinemaLetterbox, scene.showSceneCounter, sceneIndex, totalScenes, scene.order, paint)
         }
     }
 
@@ -420,9 +472,15 @@ object SceneRenderer3D {
         voiceAmplitude: Float = -1f,
         showBoneOverlay: Boolean = false,
         activeJoint: RigJoint? = null,
-        isActiveSpeaker: Boolean = false
+        isActiveSpeaker: Boolean = false,
+        footstepDustEnabled: Boolean = true,
+        autoLookAtSpeaker: Boolean = true,
+        listenerNodEnabled: Boolean = true,
+        breezeMotionEnabled: Boolean = true,
+        speakerX: Float? = null
     ) {
-        val worldX = (c.x - 0.5f) * 4.4f
+        val shiverOffset = if (c.action == CharacterAction.SHIVER) sin(timeSec * 42f) * 0.06f else 0f
+        val worldX = (c.x - 0.5f) * 4.4f + shiverOffset
         val worldZ = (c.y - 0.65f) * 3.5f
         val phase = timeSec * 4f + idx * 1.5f
         val bob = when (c.action) {
@@ -432,16 +490,20 @@ object SceneRenderer3D {
             CharacterAction.SIT_TALK -> -0.28f + sin(phase * 1.2f) * 0.03f
             CharacterAction.SURPRISED -> abs(sin(phase * 2.0f)) * 0.35f
             CharacterAction.ANGRY_GESTURE -> abs(sin(phase * 3.0f)) * 0.14f
+            CharacterAction.HEAD_HOLD_STRESS -> sin(phase * 3.2f) * 0.04f
+            CharacterAction.PLEAD_HANDS -> abs(sin(phase * 1.8f)) * 0.05f
+            CharacterAction.BEATING_CHEST_CRY -> abs(sin(phase * 4.5f)) * 0.06f
+            CharacterAction.HANDS_ON_HIPS -> sin(phase * 0.8f) * 0.03f
             else -> sin(phase * 0.7f) * 0.06f
         }
         val primary = parseHex(c.colorHex, Color.parseColor("#22D3EE"))
         val secondary = parseHex(c.secondaryColorHex, Color.parseColor("#F59E0B"))
         val skinColor = parseHex(c.skinToneHex, Color.parseColor("#FDE68A"))
         val hairColor = parseHex(c.hairColorHex, Color.parseColor("#1E1B4B"))
-        val s = c.scale.coerceIn(0.75f, 1.35f)
+        val s = (c.scale * c.heightScale).coerceIn(0.70f, 1.48f)
         val rig = c.rig
         val costume = c.costume
-        val sw = rig.shoulderWidth.coerceIn(0.8f, 1.35f)
+        val sw = (rig.shoulderWidth.coerceIn(0.8f, 1.35f) * c.bodyBuild.widthScale).coerceIn(0.75f, 1.50f)
         val ll = rig.limbLength.coerceIn(0.8f, 1.3f)
         val hs = rig.headScale.coerceIn(0.8f, 1.3f)
         val deg = (PI / 180.0).toFloat()
@@ -466,6 +528,18 @@ object SceneRenderer3D {
             canvas.drawOval(sp.x - rx * 1.25f, sp.y - ry * 1.25f, sp.x + rx * 1.25f, sp.y + ry * 1.25f, paint)
             paint.color = Color.argb((135 * airFactor).toInt(), 0, 0, 0)
             canvas.drawOval(sp.x - rx, sp.y - ry, sp.x + rx, sp.y + ry, paint)
+            if (c.auraEffect != CharacterAuraEffect.NONE) {
+                canvas.save()
+                canvas.translate(sp.x, sp.y - sp.scale * 1.05f * s)
+                SceneRenderer2D.drawCharacterAura(canvas, sp.scale * 1.15f * s, c.auraEffect, timeSec, paint)
+                canvas.restore()
+            }
+            if (footstepDustEnabled && (c.action == CharacterAction.WALK || c.action == CharacterAction.RUN)) {
+                canvas.save()
+                canvas.translate(sp.x, sp.y - sp.scale * 0.5f * s)
+                SceneRenderer2D.drawFootstepDust(canvas, sp.scale * 0.72f * s, timeSec, paint)
+                canvas.restore()
+            }
         }
 
         // Flowing 3D cape behind torso
@@ -476,8 +550,18 @@ object SceneRenderer3D {
         }
 
         // Articulated 3D Legs
-        val legSwing = if (c.action == CharacterAction.WALK) sin(phase * 1.8f) * 0.16f else 0f
-        val legColor = if (c.clothingStyle == ClothingStyle.PANJABI) Color.parseColor("#E2E8F0") else Color.parseColor("#1E293B")
+        val legSwing = if (c.action == CharacterAction.WALK || c.action == CharacterAction.RUN) sin(phase * 1.8f) * 0.16f else 0f
+        val legColor = when (c.clothingStyle) {
+            ClothingStyle.PANJABI, ClothingStyle.JUBBA_IMAM, ClothingStyle.DOCTOR_APRON, ClothingStyle.NURSE_UNIFORM -> Color.parseColor("#E2E8F0")
+            ClothingStyle.LUNGI_FOTUA -> secondary
+            ClothingStyle.POLICE_UNIFORM, ClothingStyle.COLLEGE_STUDENT -> Color.parseColor("#1E3A5F")
+            ClothingStyle.SALWAR_KAMEEZ -> Color.parseColor("#FDE68A")
+            ClothingStyle.FESTIVE_BOISHAKH -> Color.parseColor("#FEF2F2")
+            ClothingStyle.LAWYER_COAT -> Color.parseColor("#0F172A")
+            ClothingStyle.FIRE_FIGHTER -> Color.parseColor("#991B1B")
+            ClothingStyle.BRIDAL_LEHENGA -> Color.parseColor("#B91C1C")
+            else -> Color.parseColor("#1E293B")
+        }
         val lHipPos = Vec3(worldX - 0.18f * s * sw, 0.72f * s + bob, worldZ)
         val lFootPos = Vec3(
             lHipPos.x - sin(rig.leftHip * deg) * 0.38f * s * ll,
@@ -492,16 +576,42 @@ object SceneRenderer3D {
         )
         drawBox3D(canvas, Vec3((lHipPos.x + lFootPos.x) * 0.5f, (lHipPos.y + lFootPos.y) * 0.5f, (lHipPos.z + lFootPos.z) * 0.5f), 0.22f * s, 0.70f * s * ll, 0.24f * s, legColor, paint, project)
         drawBox3D(canvas, Vec3((rHipPos.x + rFootPos.x) * 0.5f, (rHipPos.y + rFootPos.y) * 0.5f, (rHipPos.z + rFootPos.z) * 0.5f), 0.22f * s, 0.70f * s * ll, 0.24f * s, legColor, paint, project)
-        // 3D Cartoon Shoes with light sole trim
-        drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y + 0.04f * s, lFootPos.z - 0.08f * s), 0.26f * s, 0.14f * s, 0.36f * s, secondary, paint, project)
-        drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y + 0.04f * s, rFootPos.z - 0.08f * s), 0.26f * s, 0.14f * s, 0.36f * s, secondary, paint, project)
-        drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y - 0.02f * s, lFootPos.z - 0.08f * s), 0.27f * s, 0.05f * s, 0.37f * s, Color.parseColor("#F8FAFC"), paint, project)
-        drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y - 0.02f * s, rFootPos.z - 0.08f * s), 0.27f * s, 0.05f * s, 0.37f * s, Color.parseColor("#F8FAFC"), paint, project)
+        // 3D Footwear styled by FootwearStyle
+        if (c.footwear != FootwearStyle.BAREFOOT) {
+            val shoeCol = when (c.footwear) {
+                FootwearStyle.SANDALS -> Color.parseColor("#8B5A2B")
+                FootwearStyle.SCHOOL_SHOES -> Color.parseColor("#111827")
+                FootwearStyle.NAGRA -> Color.parseColor("#B45309")
+                FootwearStyle.SNEAKERS -> secondary
+                FootwearStyle.BAREFOOT -> skinColor
+            }
+            val soleCol = if (c.footwear == FootwearStyle.NAGRA) Color.parseColor("#FBBF24") else Color.parseColor("#F8FAFC")
+            drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y + 0.04f * s, lFootPos.z - 0.08f * s), 0.26f * s, 0.14f * s, 0.36f * s, shoeCol, paint, project)
+            drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y + 0.04f * s, rFootPos.z - 0.08f * s), 0.26f * s, 0.14f * s, 0.36f * s, shoeCol, paint, project)
+            drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y - 0.02f * s, lFootPos.z - 0.08f * s), 0.27f * s, 0.05f * s, 0.37f * s, soleCol, paint, project)
+            drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y - 0.02f * s, rFootPos.z - 0.08f * s), 0.27f * s, 0.05f * s, 0.37f * s, soleCol, paint, project)
+        } else {
+            drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y + 0.01f * s, lFootPos.z - 0.06f * s), 0.22f * s, 0.09f * s, 0.30f * s, skinColor, paint, project)
+            drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y + 0.01f * s, rFootPos.z - 0.06f * s), 0.22f * s, 0.09f * s, 0.30f * s, skinColor, paint, project)
+        }
 
         // Clothing body
         val torsoCenterX = worldX + leanDx * 0.6f
-        val torsoBaseColor = if (c.clothingStyle == ClothingStyle.SCHOOL) Color.WHITE else primary
-        val torsoH = if (c.clothingStyle == ClothingStyle.PANJABI || c.clothingStyle == ClothingStyle.SAREE) 1.15f else 0.95f
+        val torsoBaseColor = when (c.clothingStyle) {
+            ClothingStyle.SCHOOL, ClothingStyle.COLLEGE_STUDENT, ClothingStyle.DOCTOR_APRON, ClothingStyle.NURSE_UNIFORM -> Color.WHITE
+            ClothingStyle.POLICE_UNIFORM -> Color.parseColor("#1D4E89")
+            ClothingStyle.LAWYER_COAT -> Color.parseColor("#0F172A")
+            ClothingStyle.FIRE_FIGHTER -> Color.parseColor("#DC2626")
+            ClothingStyle.SPORTS_JERSEY -> Color.parseColor("#15803D")
+            ClothingStyle.BRIDAL_LEHENGA -> Color.parseColor("#B91C1C")
+            ClothingStyle.FESTIVE_BOISHAKH -> Color.parseColor("#FEF2F2")
+            ClothingStyle.JUBBA_IMAM -> Color.parseColor("#F8FAFC")
+            else -> primary
+        }
+        val torsoH = when (c.clothingStyle) {
+            ClothingStyle.PANJABI, ClothingStyle.SAREE, ClothingStyle.SALWAR_KAMEEZ, ClothingStyle.JUBBA_IMAM, ClothingStyle.DOCTOR_APRON, ClothingStyle.NURSE_UNIFORM, ClothingStyle.BRIDAL_LEHENGA, ClothingStyle.WINTER_SHAWL -> 1.15f
+            else -> 0.95f
+        }
         val torsoW = 0.88f * s * sw
         val torsoCenter = Vec3(torsoCenterX, 1.12f * s + bob, worldZ)
         drawBox3D(canvas, torsoCenter, torsoW, torsoH * s, 0.52f * s, torsoBaseColor, paint, project, frontShader = textureShader)
@@ -529,12 +639,33 @@ object SceneRenderer3D {
 
         // Layered outfit trim in 3D
         when (c.clothingStyle) {
-            ClothingStyle.PANJABI -> {
+            ClothingStyle.PANJABI, ClothingStyle.JUBBA_IMAM -> {
                 drawBox3D(canvas, Vec3(torsoCenterX, 1.28f * s + bob, worldZ - 0.27f * s), 0.22f * s, 0.55f * s, 0.06f * s, secondary, paint, project)
                 drawBox3D(canvas, Vec3(torsoCenterX, 0.62f * s + bob, worldZ - 0.27f * s), torsoW * 0.98f, 0.12f * s, 0.06f * s, secondary, paint, project)
             }
+            ClothingStyle.LUNGI_FOTUA -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 0.58f * s + bob, worldZ - 0.27f * s), torsoW * 1.02f, 0.38f * s, 0.08f * s, secondary, paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX, 0.58f * s + bob, worldZ - 0.31f * s), torsoW * 1.02f, 0.07f * s, 0.04f * s, Color.parseColor("#F8FAFC"), paint, project)
+            }
             ClothingStyle.SAREE -> {
                 drawBox3D(canvas, Vec3(torsoCenterX + 0.12f * s * sw, 1.12f * s + bob, worldZ - 0.27f * s), 0.32f * s, 1.08f * s, 0.07f * s, secondary, paint, project)
+            }
+            ClothingStyle.SALWAR_KAMEEZ -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.48f * s + bob, worldZ - 0.28f * s), torsoW * 0.96f, 0.18f * s, 0.07f * s, secondary, paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX, 0.62f * s + bob, worldZ - 0.27f * s), torsoW * 0.96f, 0.12f * s, 0.06f * s, secondary, paint, project)
+            }
+            ClothingStyle.POLICE_UNIFORM -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.38f * s + bob, worldZ - 0.28f * s), 0.12f * s, 0.42f * s, 0.05f * s, Color.parseColor("#F59E0B"), paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX - 0.26f * s, 1.35f * s + bob, worldZ - 0.28f * s), 0.18f * s, 0.18f * s, 0.05f * s, Color.parseColor("#FBBF24"), paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX, 0.72f * s + bob, worldZ - 0.01f), torsoW * 1.04f, 0.14f * s, 0.56f * s, Color.parseColor("#111827"), paint, project)
+            }
+            ClothingStyle.DOCTOR_APRON -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.24f * s + bob, worldZ - 0.27f * s), 0.28f * s, 0.62f * s, 0.05f * s, primary, paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.44f * s + bob, worldZ - 0.30f * s), 0.36f * s, 0.12f * s, 0.05f * s, Color.parseColor("#334155"), paint, project)
+            }
+            ClothingStyle.FESTIVE_BOISHAKH -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.24f * s + bob, worldZ - 0.27f * s), 0.24f * s, 0.60f * s, 0.06f * s, Color.parseColor("#DC2626"), paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX, 0.62f * s + bob, worldZ - 0.27f * s), torsoW * 1.02f, 0.16f * s, 0.06f * s, Color.parseColor("#DC2626"), paint, project)
             }
             ClothingStyle.FORMAL, ClothingStyle.SCHOOL -> {
                 drawBox3D(canvas, Vec3(torsoCenterX, 1.20f * s + bob, worldZ - 0.27f * s), 0.14f * s, 0.62f * s, 0.06f * s, secondary, paint, project)
@@ -546,23 +677,102 @@ object SceneRenderer3D {
                 drawBox3D(canvas, Vec3(torsoCenterX - 0.50f * s * sw, 1.48f * s + bob, worldZ), 0.32f * s, 0.28f * s, 0.52f * s, secondary, paint, project)
                 drawBox3D(canvas, Vec3(torsoCenterX + 0.50f * s * sw, 1.48f * s + bob, worldZ), 0.32f * s, 0.28f * s, 0.52f * s, secondary, paint, project)
             }
+            ClothingStyle.COLLEGE_STUDENT -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.24f * s + bob, worldZ - 0.27f * s), 0.12f * s, 0.52f * s, 0.05f * s, Color.parseColor("#1D4ED8"), paint, project)
+            }
+            ClothingStyle.LAWYER_COAT -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.44f * s + bob, worldZ - 0.28f * s), 0.18f * s, 0.26f * s, 0.05f * s, Color.WHITE, paint, project)
+            }
+            ClothingStyle.NURSE_UNIFORM -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.24f * s + bob, worldZ - 0.28f * s), 0.10f * s, 0.26f * s, 0.05f * s, Color.parseColor("#EF4444"), paint, project)
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.24f * s + bob, worldZ - 0.28f * s), 0.26f * s, 0.10f * s, 0.05f * s, Color.parseColor("#EF4444"), paint, project)
+            }
+            ClothingStyle.FIRE_FIGHTER -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.05f * s + bob, worldZ - 0.27f * s), torsoW * 1.02f, 0.14f * s, 0.06f * s, Color.parseColor("#FACC15"), paint, project)
+            }
+            ClothingStyle.GARMENT_WORKER -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.04f * s + bob, worldZ - 0.27f * s), torsoW * 0.72f, 0.48f * s, 0.05f * s, Color.WHITE, paint, project)
+            }
+            ClothingStyle.SPORTS_JERSEY -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.28f * s + bob, worldZ - 0.27f * s), torsoW * 1.02f, 0.18f * s, 0.06f * s, Color.parseColor("#DC2626"), paint, project)
+            }
+            ClothingStyle.WINTER_SHAWL -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 1.38f * s + bob, worldZ - 0.02f), torsoW * 1.12f, 0.46f * s, 0.58f * s, secondary, paint, project)
+            }
+            ClothingStyle.BRIDAL_LEHENGA -> {
+                drawBox3D(canvas, Vec3(torsoCenterX, 0.65f * s + bob, worldZ - 0.27f * s), torsoW * 1.04f, 0.22f * s, 0.07f * s, Color.parseColor("#FBBF24"), paint, project)
+            }
             ClothingStyle.CASUAL -> {}
         }
 
-        // Scarf neck wrap
+        // Scarf / Tie / Necklace / Stethoscope / ID Card 3D accents
         if (c.accessory == AccessoryStyle.SCARF) {
             drawBox3D(canvas, Vec3(torsoCenterX, 1.62f * s + bob, worldZ), 0.72f * s * sw, 0.18f * s, 0.58f * s, secondary, paint, project)
         }
+        if (c.tieEnabled) {
+            drawBox3D(canvas, Vec3(torsoCenterX, 1.26f * s + bob, worldZ - 0.30f * s), 0.12f * s, 0.50f * s, 0.05f * s, Color.parseColor("#B91C1C"), paint, project)
+        }
+        if (c.necklaceEnabled) {
+            drawBox3D(canvas, Vec3(torsoCenterX, 1.54f * s + bob, worldZ - 0.29f * s), 0.36f * s, 0.08f * s, 0.05f * s, Color.parseColor("#FBBF24"), paint, project)
+        }
+        if (c.idCardEnabled) {
+            drawBox3D(canvas, Vec3(torsoCenterX, 1.18f * s + bob, worldZ - 0.30f * s), 0.20f * s, 0.26f * s, 0.05f * s, Color.WHITE, paint, project)
+        }
+        if (c.stethoscopeEnabled) {
+            drawBox3D(canvas, Vec3(torsoCenterX, 1.46f * s + bob, worldZ - 0.30f * s), 0.42f * s, 0.10f * s, 0.05f * s, Color.parseColor("#334155"), paint, project)
+        }
 
         // Articulated 3D Arms using FK shoulder/elbow angles
-        val waveLift = if (c.action == CharacterAction.WAVE) -95f + sin(phase * 2.2f) * 24f else 0f
-        val armColor = if (c.clothingStyle == ClothingStyle.SAREE) skinColor else primary
+        val waveLift = when (c.action) {
+            CharacterAction.WAVE -> -95f + sin(phase * 2.2f) * 24f
+            CharacterAction.POINT_WARNING -> -82f + sin(phase * 3f) * 8f
+            CharacterAction.SALAM_SALUTE -> -125f
+            CharacterAction.HEAD_HOLD_STRESS -> -135f
+            CharacterAction.PLEAD_HANDS -> 100f - sin(phase * 2.5f) * 6f
+            CharacterAction.HANDS_ON_HIPS -> -34f
+            CharacterAction.SCRATCH_HEAD -> -148f + sin(phase * 6f) * 8f
+            CharacterAction.PHONE_CALL -> 134f
+            CharacterAction.WAVE_NO -> -90f + sin(phase * 6.5f) * 18f
+            CharacterAction.BEATING_CHEST_CRY -> 82f - abs(sin(phase * 5.5f)) * 18f
+            CharacterAction.CALL_RICKSHAW -> -138f + sin(phase * 3f) * 12f
+            CharacterAction.PRAY_DUA -> 112f - sin(phase * 1.4f) * 4f
+            CharacterAction.SIP_TEA -> 128f - sin(phase * 1.8f) * 10f
+            CharacterAction.CLAP -> 88f - abs(sin(phase * 7.5f)) * 16f
+            CharacterAction.SHY_LAUGH -> 124f - sin(phase * 5f) * 4f
+            CharacterAction.STRETCH_YAWN -> -152f + sin(phase * 1.5f) * 6f
+            CharacterAction.SHIVER -> 22f + sin(phase * 16f) * 6f
+            else -> 0f
+        }
+        val lExtraLift = when (c.action) {
+            CharacterAction.HEAD_HOLD_STRESS -> 132f
+            CharacterAction.PLEAD_HANDS -> -100f + sin(phase * 2.5f) * 6f
+            CharacterAction.HANDS_ON_HIPS -> 34f
+            CharacterAction.BEATING_CHEST_CRY -> -82f + abs(sin(phase * 5.5f)) * 18f
+            CharacterAction.PRAY_DUA -> -112f + sin(phase * 1.4f) * 4f
+            CharacterAction.CLAP -> -88f + abs(sin(phase * 7.5f)) * 16f
+            CharacterAction.SHY_LAUGH -> -124f + sin(phase * 5f) * 4f
+            CharacterAction.STRETCH_YAWN -> 152f - sin(phase * 1.5f) * 6f
+            CharacterAction.SHIVER -> -22f - sin(phase * 16f) * 6f
+            else -> 0f
+        }
+        val armColor = when (c.clothingStyle) {
+            ClothingStyle.SAREE, ClothingStyle.BRIDAL_LEHENGA -> skinColor
+            ClothingStyle.DOCTOR_APRON, ClothingStyle.NURSE_UNIFORM -> Color.WHITE
+            ClothingStyle.POLICE_UNIFORM -> Color.parseColor("#1D4E89")
+            ClothingStyle.LAWYER_COAT -> Color.parseColor("#0F172A")
+            ClothingStyle.FIRE_FIGHTER -> Color.parseColor("#DC2626")
+            ClothingStyle.SPORTS_JERSEY -> Color.parseColor("#15803D")
+            ClothingStyle.FESTIVE_BOISHAKH -> Color.parseColor("#FEF2F2")
+            ClothingStyle.JUBBA_IMAM -> Color.parseColor("#F8FAFC")
+            else -> primary
+        }
         val armLen = 0.72f * s * ll
         val lShPos = Vec3(torsoCenterX - 0.56f * s * sw, 1.48f * s + bob, worldZ)
-        val lElAng = (rig.leftShoulder + rig.leftElbow * 0.5f) * deg
+        val lShAng = (rig.leftShoulder + lExtraLift) * deg
+        val lElAng = (rig.leftShoulder + lExtraLift + rig.leftElbow * 0.5f) * deg
         val lHdPos = Vec3(
-            lShPos.x - sin(rig.leftShoulder * deg) * armLen * 0.6f,
-            lShPos.y - cos(rig.leftShoulder * deg) * armLen * 0.6f,
+            lShPos.x - sin(lShAng) * armLen * 0.6f,
+            lShPos.y - cos(lShAng) * armLen * 0.6f,
             worldZ - sin(lElAng) * 0.16f * s
         )
         val rShPos = Vec3(torsoCenterX + 0.56f * s * sw, 1.48f * s + bob, worldZ)
@@ -575,15 +785,36 @@ object SceneRenderer3D {
         )
         drawBox3D(canvas, Vec3((lShPos.x + lHdPos.x) * 0.5f, (lShPos.y + lHdPos.y) * 0.5f, (lShPos.z + lHdPos.z) * 0.5f), 0.24f * s, armLen * 0.9f, 0.24f * s, armColor, paint, project, frontShader = if (c.clothingStyle != ClothingStyle.SAREE) textureShader else null)
         drawBox3D(canvas, Vec3((rShPos.x + rHdPos.x) * 0.5f, (rShPos.y + rHdPos.y) * 0.5f, (rShPos.z + rHdPos.z) * 0.5f), 0.24f * s, armLen * 0.9f, 0.24f * s, armColor, paint, project, frontShader = if (c.clothingStyle != ClothingStyle.SAREE) textureShader else null)
-        if (c.heldProp != com.example.data.model.HeldProp.NONE) {
+        if (c.mehndiHandsEnabled) {
+            listOf(lHdPos, rHdPos).forEach { hPos ->
+                project(hPos)?.let { hp ->
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.parseColor("#9A3412")
+                    canvas.drawCircle(hp.x, hp.y, (hp.scale * 0.08f * s).coerceAtLeast(3f), paint)
+                }
+            }
+        }
+        if (c.action == CharacterAction.SIP_TEA) {
+            project(rHdPos)?.let { rhp ->
+                SceneRenderer2D.drawHeldProp2D(canvas, rhp.x, rhp.y, rhp.scale * 0.95f * s, com.example.data.model.HeldProp.TEA_CUP, paint)
+            }
+        } else if (c.action == CharacterAction.PHONE_CALL) {
+            project(rHdPos)?.let { rhp ->
+                SceneRenderer2D.drawHeldProp2D(canvas, rhp.x, rhp.y, rhp.scale * 0.95f * s, com.example.data.model.HeldProp.MOBILE_PHONE, paint)
+            }
+        } else if (c.heldProp != com.example.data.model.HeldProp.NONE && c.heldProp != com.example.data.model.HeldProp.HEAD_BASKET) {
             project(rHdPos)?.let { rhp ->
                 SceneRenderer2D.drawHeldProp2D(canvas, rhp.x, rhp.y, rhp.scale * 0.95f * s, c.heldProp, paint)
             }
         }
 
-        // Head position influenced by torsoLean, headTilt & headNod
+        // Head position influenced by torsoLean, headTilt, headNod & listener nod
+        val listenerNodY = if (listenerNodEnabled && !isActiveSpeaker && speakerX != null) {
+            sin(timeSec * 2.2f + idx) * 0.04f * s
+        } else 0f
+        val breezeSwayX = if (breezeMotionEnabled) sin(timeSec * 1.9f + idx * 0.9f) * 0.08f * s else 0f
         val headX = worldX + leanDx + sin(rig.headTilt * deg) * 0.16f * s
-        val headY = (2.05f - abs(rig.headNod) * 0.003f) * s + bob
+        val headY = (2.05f - abs(rig.headNod) * 0.003f) * s + bob + listenerNodY
         val headZ = worldZ + sin(rig.headNod * deg) * 0.10f * s
 
         // Hair 3D block layers
@@ -598,9 +829,18 @@ object SceneRenderer3D {
                 drawBox3D(canvas, Vec3(headX, headY + 0.45f * s * hs, headZ), 0.46f * s * hs, 0.28f * s * hs, 0.46f * s * hs, hairColor, paint, project)
             }
             HairStyle.LONG -> {
-                drawBox3D(canvas, Vec3(headX, headY - 0.15f * s, headZ + 0.26f * s), 0.74f * s * hs, 0.78f * s, 0.26f * s, hairColor, paint, project)
+                drawBox3D(canvas, Vec3(headX + breezeSwayX, headY - 0.15f * s, headZ + 0.26f * s), 0.74f * s * hs, 0.78f * s, 0.26f * s, hairColor, paint, project)
             }
-            HairStyle.CURLY, HairStyle.SHORT -> {}
+            HairStyle.BRAIDED -> {
+                drawBox3D(canvas, Vec3(headX + 0.38f * s * hs + breezeSwayX, headY - 0.24f * s, headZ + 0.20f * s), 0.20f * s, 0.85f * s, 0.20f * s, hairColor, paint, project)
+            }
+            HairStyle.HIJAB -> {
+                drawBox3D(canvas, Vec3(headX + breezeSwayX * 0.6f, headY - 0.08f * s, headZ + 0.24f * s), 0.96f * s * hs, 1.05f * s * hs, 0.46f * s, secondary, paint, project)
+            }
+            HairStyle.LONG_CURLY -> {
+                drawBox3D(canvas, Vec3(headX + breezeSwayX, headY - 0.15f * s, headZ + 0.26f * s), 0.86f * s * hs, 0.86f * s, 0.32f * s, hairColor, paint, project)
+            }
+            HairStyle.BALD, HairStyle.SIDE_PART, HairStyle.CURLY, HairStyle.SHORT -> {}
         }
 
         // Crown / Headphones 3D
@@ -627,21 +867,82 @@ object SceneRenderer3D {
                 canvas.drawOval(ex - earR, hp.y - earR * 0.95f, ex + earR, hp.y + earR * 1.15f, paint)
                 paint.color = Color.argb(55, 160, 82, 45)
                 canvas.drawOval(ex - earR * 0.45f, hp.y - earR * 0.45f, ex + earR * 0.45f, hp.y + earR * 0.55f, paint)
+                if (c.earringsEnabled) {
+                    paint.color = Color.parseColor("#FBBF24")
+                    canvas.drawCircle(ex, hp.y + earR * 1.45f, earR * 0.48f, paint)
+                }
             }
-            // Soft oval human head with crisp outline
-            paint.color = faceOut
-            canvas.drawOval(hp.x - hr * 0.98f - 2.4f, hp.y - hr * 1.04f - 2.4f, hp.x + hr * 0.98f + 2.4f, hp.y + hr * 1.02f + 2.4f, paint)
-            paint.color = skinColor
-            canvas.drawOval(hp.x - hr * 0.98f, hp.y - hr * 1.04f, hp.x + hr * 0.98f, hp.y + hr * 1.02f, paint)
-            paint.color = if (c.hairStyle == HairStyle.CAP) secondary else hairColor
-            canvas.drawArc(hp.x - hr * 1.02f, hp.y - hr * 1.06f, hp.x + hr * 1.02f, hp.y + hr * 0.16f, 180f, 180f, true, paint)
+            // Soft head scaled by FaceShape (Round / Oval / Square)
+            val hRx = hr * 0.98f * c.faceShape.widthScale
+            val hRy = hr * 1.03f * c.faceShape.heightScale
+            if (c.faceShape == com.example.data.model.FaceShape.SQUARE) {
+                paint.color = faceOut
+                canvas.drawRoundRect(hp.x - hRx - 2.4f, hp.y - hRy - 2.4f, hp.x + hRx + 2.4f, hp.y + hRy + 2.4f, hr * 0.35f, hr * 0.35f, paint)
+                paint.color = skinColor
+                canvas.drawRoundRect(hp.x - hRx, hp.y - hRy, hp.x + hRx, hp.y + hRy, hr * 0.32f, hr * 0.32f, paint)
+            } else {
+                paint.color = faceOut
+                canvas.drawOval(hp.x - hRx - 2.4f, hp.y - hRy - 2.4f, hp.x + hRx + 2.4f, hp.y + hRy + 2.4f, paint)
+                paint.color = skinColor
+                canvas.drawOval(hp.x - hRx, hp.y - hRy, hp.x + hRx, hp.y + hRy, paint)
+            }
+            if (c.softCelShading) {
+                paint.color = Color.argb(38, 67, 20, 7)
+                canvas.drawArc(hp.x - hRx, hp.y - hRy, hp.x + hRx, hp.y + hRy, -15f, 130f, false, paint)
+            }
+            if (c.hairStyle != HairStyle.BALD) {
+                paint.color = if (c.hairStyle == HairStyle.CAP || c.hairStyle == HairStyle.HIJAB) secondary else hairColor
+                canvas.drawArc(hp.x - hRx * 1.04f, hp.y - hRy * 1.04f, hp.x + hRx * 1.04f, hp.y + hr * 0.16f, 180f, 180f, true, paint)
+            }
+            if (c.headGamchaEnabled) {
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRoundRect(hp.x - hRx * 1.04f, hp.y - hRy * 0.56f, hp.x + hRx * 1.04f, hp.y - hRy * 0.34f, 6f, 6f, paint)
+                paint.color = Color.WHITE
+                for (gx in -3..3) {
+                    val xOff = gx * hRx * 0.27f
+                    canvas.drawRect(hp.x + xOff - hRx * 0.05f, hp.y - hRy * 0.56f, hp.x + xOff + hRx * 0.05f, hp.y - hRy * 0.34f, paint)
+                }
+            }
+            if (c.heldProp == com.example.data.model.HeldProp.HEAD_BASKET) {
+                SceneRenderer2D.drawHeldProp2D(canvas, hp.x, hp.y - hRy * 1.05f, hr * 2.8f, com.example.data.model.HeldProp.HEAD_BASKET, paint)
+            }
+            if (c.sindoorEnabled) {
+                paint.color = Color.parseColor("#DC2626")
+                canvas.drawRoundRect(hp.x - hr * 0.05f, hp.y - hRy, hp.x + hr * 0.05f, hp.y - hRy * 0.65f, 4f, 4f, paint)
+            }
+            if (c.darkCirclesEnabled) {
+                paint.color = Color.argb(75, 71, 85, 105)
+                canvas.drawOval(hp.x - hr * 0.44f, hp.y + hr * 0.06f, hp.x - hr * 0.14f, hp.y + hr * 0.20f, paint)
+                canvas.drawOval(hp.x + hr * 0.14f, hp.y + hr * 0.06f, hp.x + hr * 0.44f, hp.y + hr * 0.20f, paint)
+            }
+            if (c.sunglassesEnabled) {
+                paint.color = Color.parseColor("#0F172A")
+                canvas.drawRoundRect(hp.x - hr * 0.56f, hp.y - hr * 0.22f, hp.x - hr * 0.06f, hp.y + hr * 0.12f, 8f, 8f, paint)
+                canvas.drawRoundRect(hp.x + hr * 0.06f, hp.y - hr * 0.22f, hp.x + hr * 0.56f, hp.y + hr * 0.12f, 8f, 8f, paint)
+            }
+            if (c.blushEnabled) {
+                paint.color = Color.argb(100, 244, 63, 94)
+                canvas.drawOval(hp.x - hr * 0.66f, hp.y + hr * 0.10f, hp.x - hr * 0.36f, hp.y + hr * 0.26f, paint)
+                canvas.drawOval(hp.x + hr * 0.36f, hp.y + hr * 0.10f, hp.x + hr * 0.66f, hp.y + hr * 0.26f, paint)
+            }
+            if (c.paanLipsEnabled) {
+                paint.color = Color.parseColor("#B91C1C")
+                canvas.drawOval(hp.x - hr * 0.22f, hp.y + hr * 0.22f, hp.x + hr * 0.22f, hp.y + hr * 0.36f, paint)
+            }
+            if (c.angryVeinFx) {
+                paint.style = Paint.Style.STROKE
+                paint.strokeWidth = 3f
+                paint.color = Color.parseColor("#EF4444")
+                canvas.drawCircle(hp.x + hRx * 0.55f, hp.y - hRy * 0.55f, hr * 0.12f, paint)
+                paint.style = Paint.Style.FILL
+            }
             paint.color = Color.argb(66, 255, 255, 255)
             canvas.drawOval(hp.x - hr * 0.52f, hp.y - hr * 0.78f, hp.x + hr * 0.08f, hp.y - hr * 0.54f, paint)
             val blink = ((timeSec + idx * 0.92f) % 3.8f) > 3.63f
             paint.color = Color.parseColor("#231815")
             // Expressive emotion eyebrows
             paint.style = Paint.Style.STROKE
-            paint.strokeWidth = hr * 0.08f
+            paint.strokeWidth = hr * (if (c.thickBrows) 0.135f else 0.08f)
             paint.strokeCap = Paint.Cap.ROUND
             when (c.emotion) {
                 EmotionType.ANGRY -> {
@@ -660,7 +961,10 @@ object SceneRenderer3D {
                     canvas.drawLine(hp.x - hr * 0.46f, hp.y - hr * 0.26f, hp.x - hr * 0.14f, hp.y - hr * 0.26f, paint)
                     canvas.drawLine(hp.x + hr * 0.14f, hp.y - hr * 0.38f, hp.x + hr * 0.46f, hp.y - hr * 0.28f, paint)
                 }
-                else -> {}
+                else -> if (c.thickBrows) {
+                    canvas.drawLine(hp.x - hr * 0.46f, hp.y - hr * 0.27f, hp.x - hr * 0.14f, hp.y - hr * 0.29f, paint)
+                    canvas.drawLine(hp.x + hr * 0.14f, hp.y - hr * 0.29f, hp.x + hr * 0.46f, hp.y - hr * 0.27f, paint)
+                }
             }
             if (blink) {
                 paint.strokeWidth = hr * 0.10f
@@ -668,10 +972,18 @@ object SceneRenderer3D {
                 canvas.drawLine(hp.x + hr * 0.16f, hp.y - hr * 0.04f, hp.x + hr * 0.44f, hp.y - hr * 0.04f, paint)
                 paint.style = Paint.Style.FILL
             } else {
-                // Human-like cartoon sclera + dark iris + sparkle catchlights
+                // Human-like cartoon sclera + dark iris + sparkle catchlights + eye gaze
                 val sclRx = hr * 0.18f
                 val sclRy = if (c.emotion == EmotionType.EXCITED) hr * 0.20f else hr * 0.17f
                 val pR = hr * 0.098f
+                val effectiveGaze = if (autoLookAtSpeaker && !isActiveSpeaker && speakerX != null) {
+                    if (speakerX < c.x) EyeGazeDirection.LEFT else EyeGazeDirection.RIGHT
+                } else c.eyeGaze
+                val gazeDx = when (effectiveGaze) {
+                    EyeGazeDirection.LEFT -> -sclRx * 0.34f
+                    EyeGazeDirection.RIGHT -> sclRx * 0.34f
+                    EyeGazeDirection.CENTER -> 0f
+                }
                 listOf(hp.x - hr * 0.30f, hp.x + hr * 0.30f).forEach { ex ->
                     paint.style = Paint.Style.FILL
                     paint.color = Color.WHITE
@@ -682,12 +994,40 @@ object SceneRenderer3D {
                     canvas.drawOval(ex - sclRx, hp.y - hr * 0.04f - sclRy, ex + sclRx, hp.y - hr * 0.04f + sclRy, paint)
                     paint.style = Paint.Style.FILL
                     paint.color = Color.parseColor("#3B2418")
-                    canvas.drawCircle(ex, hp.y - hr * 0.03f, pR * 1.15f, paint)
+                    canvas.drawCircle(ex + gazeDx, hp.y - hr * 0.03f, pR * 1.15f, paint)
                     paint.color = Color.parseColor("#0F172A")
-                    canvas.drawCircle(ex, hp.y - hr * 0.03f, pR * 0.7f, paint)
+                    canvas.drawCircle(ex + gazeDx, hp.y - hr * 0.03f, pR * 0.7f, paint)
                     paint.color = Color.WHITE
-                    canvas.drawCircle(ex - pR * 0.42f, hp.y - hr * 0.08f, pR * 0.34f, paint)
+                    canvas.drawCircle(ex + gazeDx - pR * 0.42f, hp.y - hr * 0.08f, pR * 0.34f, paint)
+                    if (c.sleepyEyesEnabled) {
+                        paint.style = Paint.Style.FILL
+                        paint.color = skinColor
+                        canvas.drawRect(ex - sclRx - 1f, hp.y - hr * 0.04f - sclRy - 1f, ex + sclRx + 1f, hp.y - hr * 0.02f, paint)
+                        paint.style = Paint.Style.STROKE
+                        paint.strokeWidth = (hr * 0.06f).coerceAtLeast(1.8f)
+                        paint.color = faceOut
+                        canvas.drawLine(ex - sclRx, hp.y - hr * 0.02f, ex + sclRx, hp.y - hr * 0.02f, paint)
+                    }
                 }
+            }
+            if (c.tearsEnabled) {
+                val tearDropY = (timeSec * 1.8f) % 1f
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(220, 96, 165, 250)
+                listOf(hp.x - hr * 0.30f, hp.x + hr * 0.30f).forEach { ex ->
+                    canvas.drawOval(ex - hr * 0.06f, hp.y + hr * 0.14f + tearDropY * hr * 0.25f, ex + hr * 0.06f, hp.y + hr * 0.32f + tearDropY * hr * 0.25f, paint)
+                }
+            }
+            if (c.sweatDropEnabled) {
+                val swY = hp.y - hr * 0.44f + ((timeSec * 0.9f) % 1f) * hr * 0.16f
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(235, 125, 211, 252)
+                canvas.drawOval(hp.x + hr * 0.56f, swY - hr * 0.14f, hp.x + hr * 0.74f, swY + hr * 0.14f, paint)
+            }
+            if (c.moleEnabled) {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#231815")
+                canvas.drawCircle(hp.x + hr * 0.24f, hp.y + hr * 0.19f, (hr * 0.045f).coerceAtLeast(1.8f), paint)
             }
             // Cute sculpted nose
             paint.style = Paint.Style.STROKE
@@ -695,7 +1035,34 @@ object SceneRenderer3D {
             paint.color = Color.argb(115, 120, 53, 15)
             canvas.drawArc(hp.x - hr * 0.08f, hp.y + hr * 0.06f, hp.x + hr * 0.08f, hp.y + hr * 0.20f, 15f, 150f, false, paint)
             paint.style = Paint.Style.FILL
-            SceneRenderer2D.drawFacialDetails2D(canvas, hp.x, hp.y + hr * 0.04f, hr * 0.85f, c.facialHair, c.noseRingEnabled, c.ageWrinkles, paint)
+            SceneRenderer2D.drawFacialDetails2D(
+                canvas, hp.x, hp.y + hr * 0.04f, hr * 0.85f,
+                c.facialHair, c.noseRingEnabled, c.ageWrinkles, paint,
+                facialHairColorHex = c.facialHairColorHex
+            )
+            if (c.redNoseEnabled) {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.argb(145, 239, 68, 68)
+                canvas.drawCircle(hp.x, hp.y + hr * 0.12f, (hr * 0.11f).coerceAtLeast(3f), paint)
+            }
+            if (c.bandageEnabled) {
+                paint.style = Paint.Style.FILL
+                paint.color = Color.parseColor("#FEF3C7")
+                canvas.drawRoundRect(hp.x - hr * 0.56f, hp.y - hr * 0.48f, hp.x - hr * 0.22f, hp.y - hr * 0.34f, 4f, 4f, paint)
+                paint.color = Color.parseColor("#D97706")
+                canvas.drawCircle(hp.x - hr * 0.39f, hp.y - hr * 0.41f, (hr * 0.04f).coerceAtLeast(1.2f), paint)
+            }
+            if (c.coldBreathFx) {
+                for (bi in 0..2) {
+                    val bt = ((timeSec * 0.9f + bi * 0.33f) % 1f)
+                    val bx = hp.x + hr * (0.24f + bt * 0.82f)
+                    val by = hp.y + hr * (0.24f - bt * 0.26f)
+                    val br = hr * (0.09f + bt * 0.14f)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.argb(((1f - bt) * 140).toInt().coerceIn(0, 255), 241, 245, 249)
+                    canvas.drawCircle(bx, by, br, paint)
+                }
+            }
             // Warm rosy cheeks on joyful / excited expressions
             if (c.emotion == EmotionType.JOY || c.emotion == EmotionType.EXCITED || c.emotion == EmotionType.CALM) {
                 paint.color = Color.argb(if (c.emotion == EmotionType.CALM) 38 else 65, 244, 63, 94)

@@ -78,10 +78,13 @@ import com.example.core.localizedLabel
 import com.example.core.tr
 import com.example.data.model.AspectRatioOption
 import com.example.data.model.BackgroundTheme
+import com.example.data.model.CinemaFilter
 import com.example.data.model.ExportQuality
+import com.example.data.model.FrameOverlay
 import com.example.data.model.PublishingMetadata
 import com.example.data.model.StudioProject
 import com.example.data.model.SubtitleStyle
+import com.example.data.model.TimeOfDay
 import com.example.ui.components.StudioChipOption
 import com.example.ui.components.StudioPillBadge
 import com.example.ui.components.StudioPrimaryButton
@@ -93,6 +96,7 @@ import com.example.data.local.AudioMasterStore
 import com.example.data.local.BrandingTemplate
 import com.example.data.local.ChannelBranding
 import com.example.data.local.ChannelBrandingStore
+import com.example.data.local.OutroCtaStyle
 import com.example.data.local.ProjectSnapshotStore
 import com.example.data.local.WatermarkCorner
 import com.example.media.VideoExporter
@@ -128,6 +132,7 @@ fun ExportScreen(
     onApplyBackgroundAll: (BackgroundTheme) -> Unit = {},
     onTrimLongScenes: () -> Unit = {},
     onAutoSyncDurations: () -> Unit = {},
+    onApplyColorGradingPack: (String, CinemaFilter, TimeOfDay, FrameOverlay) -> Unit = { _, _, _, _ -> },
     onShowInfo: (String) -> Unit = {}
 ) {
     BackHandler(onBack = onBack)
@@ -151,6 +156,8 @@ fun ExportScreen(
     var showProgressBar by remember(project.id) { mutableStateOf(savedBranding.showProgressBar) }
     var progressBarAtTop by remember(project.id) { mutableStateOf(savedBranding.progressBarAtTop) }
     var dataSaverMode by remember(project.id) { mutableStateOf(savedBranding.dataSaverMode) }
+    var outroCtaStyle by remember(project.id) { mutableStateOf(savedBranding.outroCtaStyle) }
+    var outroQuoteText by remember(project.id) { mutableStateOf(savedBranding.outroQuoteText) }
     val savedAudioMaster = remember { AudioMasterStore.load(context) }
     var masterBoostEnabled by remember { mutableStateOf(savedAudioMaster.boostEnabled) }
     var masterEndFadeSec by remember { mutableFloatStateOf(savedAudioMaster.endFadeOutSec) }
@@ -183,7 +190,9 @@ fun ExportScreen(
                         watermarkCorner = watermarkCorner,
                         showProgressBar = showProgressBar,
                         progressBarAtTop = progressBarAtTop,
-                        dataSaverMode = dataSaverMode
+                        dataSaverMode = dataSaverMode,
+                        outroCtaStyle = outroCtaStyle,
+                        outroQuoteText = outroQuoteText
                     ),
                     project.id
                 )
@@ -444,6 +453,45 @@ fun ExportScreen(
                     )
                 }
 
+                // 1-Tap Whole-Video Color Grading Mood Pack
+                Text(
+                    tr("১-ট্যাপ কালার গ্রেডিং (পুরো ভিডিও)", "1-Tap Color Grading Mood Pack"),
+                    style = MaterialTheme.typography.titleMedium
+                )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    StudioChipOption(
+                        label = tr("ক্লাসিক বাংলা সিনেমা", "Classic Cinema"),
+                        selected = project.cinemaFilter == CinemaFilter.VINTAGE_SEPIA,
+                        accentColor = StudioAmber,
+                        onClick = { onApplyColorGradingPack("ক্লাসিক বাংলা সিনেমা", CinemaFilter.VINTAGE_SEPIA, TimeOfDay.GOLDEN_HOUR, FrameOverlay.FILM_GRAIN) },
+                        modifier = Modifier.testTag("color_grade_classic")
+                    )
+                    StudioChipOption(
+                        label = tr("ওয়েব-সিরিজ থ্রিলার", "Web Thriller"),
+                        selected = project.cinemaFilter == CinemaFilter.COOL_MOONLIGHT,
+                        accentColor = StudioCyan,
+                        onClick = { onApplyColorGradingPack("ওয়েব-সিরিজ থ্রিলার", CinemaFilter.COOL_MOONLIGHT, TimeOfDay.MIDNIGHT, FrameOverlay.VIGNETTE) },
+                        modifier = Modifier.testTag("color_grade_thriller")
+                    )
+                    StudioChipOption(
+                        label = tr("সোনালি গ্রামবাংলা", "Golden Village"),
+                        selected = project.cinemaFilter == CinemaFilter.GOLDEN_AFTERNOON,
+                        accentColor = StudioSuccess,
+                        onClick = { onApplyColorGradingPack("সোনালি গ্রামবাংলা", CinemaFilter.GOLDEN_AFTERNOON, TimeOfDay.GOLDEN_HOUR, FrameOverlay.SOFT_BORDER) },
+                        modifier = Modifier.testTag("color_grade_village")
+                    )
+                    StudioChipOption(
+                        label = tr("সাদা-কালো নস্টালজিয়া", "B&W Nostalgia"),
+                        selected = project.cinemaFilter == CinemaFilter.NOIR_BW,
+                        accentColor = StudioViolet,
+                        onClick = { onApplyColorGradingPack("সাদা-কালো নস্টালজিয়া", CinemaFilter.NOIR_BW, TimeOfDay.AUTO, FrameOverlay.FILM_GRAIN) },
+                        modifier = Modifier.testTag("color_grade_bw")
+                    )
+                }
+
                 // Quick Bangladeshi Scene Switcher (for all scenes)
                 Text(
                     tr("বাংলাদেশী দৃশ্য প্রিসেট (সব দৃশ্যে)", "Bangladeshi Scene Preset (All)"),
@@ -579,7 +627,9 @@ fun ExportScreen(
                                             watermarkCorner = corner,
                                             showProgressBar = showProgressBar,
                                             progressBarAtTop = progressBarAtTop,
-                                            dataSaverMode = dataSaverMode
+                                            dataSaverMode = dataSaverMode,
+                                            outroCtaStyle = outroCtaStyle,
+                                            outroQuoteText = outroQuoteText
                                         ),
                                         project.id
                                     )
@@ -628,7 +678,9 @@ fun ExportScreen(
                                             watermarkCorner = watermarkCorner,
                                             showProgressBar = enabled,
                                             progressBarAtTop = progressBarAtTop,
-                                            dataSaverMode = dataSaverMode
+                                            dataSaverMode = dataSaverMode,
+                                            outroCtaStyle = outroCtaStyle,
+                                            outroQuoteText = outroQuoteText
                                         ),
                                         project.id
                                     )
@@ -659,7 +711,9 @@ fun ExportScreen(
                                                 watermarkCorner = watermarkCorner,
                                                 showProgressBar = showProgressBar,
                                                 progressBarAtTop = true,
-                                                dataSaverMode = dataSaverMode
+                                                dataSaverMode = dataSaverMode,
+                                                outroCtaStyle = outroCtaStyle,
+                                                outroQuoteText = outroQuoteText
                                             ),
                                             project.id
                                         )
@@ -686,7 +740,9 @@ fun ExportScreen(
                                                 watermarkCorner = watermarkCorner,
                                                 showProgressBar = showProgressBar,
                                                 progressBarAtTop = false,
-                                                dataSaverMode = dataSaverMode
+                                                dataSaverMode = dataSaverMode,
+                                                outroCtaStyle = outroCtaStyle,
+                                                outroQuoteText = outroQuoteText
                                             ),
                                             project.id
                                         )
@@ -754,7 +810,9 @@ fun ExportScreen(
                                             watermarkCorner = watermarkCorner,
                                             showProgressBar = showProgressBar,
                                             progressBarAtTop = progressBarAtTop,
-                                            dataSaverMode = enabled
+                                            dataSaverMode = enabled,
+                                            outroCtaStyle = outroCtaStyle,
+                                            outroQuoteText = outroQuoteText
                                         ),
                                         project.id
                                     )
@@ -856,11 +914,13 @@ fun ExportScreen(
                                 corner: WatermarkCorner = watermarkCorner,
                                 progBar: Boolean = showProgressBar,
                                 progTop: Boolean = progressBarAtTop,
-                                dSaver: Boolean = dataSaverMode
+                                dSaver: Boolean = dataSaverMode,
+                                outroCta: OutroCtaStyle = outroCtaStyle,
+                                outroQuote: String = outroQuoteText
                             ) {
                                 ChannelBrandingStore.save(
                                     context,
-                                    ChannelBranding(name, tagline, tpl, cta, lPath, lScale, lOpacity, epBadge, corner, progBar, progTop, dSaver),
+                                    ChannelBranding(name, tagline, tpl, cta, lPath, lScale, lOpacity, epBadge, corner, progBar, progTop, dSaver, outroCta, outroQuote),
                                     project.id
                                 )
                             }
@@ -907,6 +967,63 @@ fun ExportScreen(
                                 ),
                                 modifier = Modifier.fillMaxWidth()
                             )
+                            Text(tr("এন্ড-স্ক্রিন সোশ্যাল CTA প্রিসেট:", "Outro Social CTA Preset:"), style = MaterialTheme.typography.labelSmall, color = StudioCyan)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                OutroCtaStyle.entries.forEach { cta ->
+                                    StudioChipOption(
+                                        label = cta.localizedLabel(lang),
+                                        selected = outroCtaStyle == cta,
+                                        accentColor = StudioCyan,
+                                        onClick = {
+                                            outroCtaStyle = cta
+                                            channelTagline = cta.taglineBn
+                                            persistBranding(tagline = cta.taglineBn, outroCta = cta)
+                                        },
+                                        modifier = Modifier.testTag("outro_cta_${cta.id}")
+                                    )
+                                }
+                            }
+                            OutlinedTextField(
+                                value = outroQuoteText,
+                                onValueChange = {
+                                    val trimmed = it.take(72)
+                                    outroQuoteText = trimmed
+                                    persistBranding(outroQuote = trimmed)
+                                },
+                                label = { Text(tr("শেষের নীতিবাক্য / শিক্ষণীয় কথা (ঐচ্ছিক)", "Ending Moral Quote (Optional)")) },
+                                placeholder = { Text(tr("যেমন: সততাই সর্বোৎকৃষ্ট পন্থা।", "e.g. Honesty is the best policy.")) },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("export_outro_quote_input")
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    "সততাই সর্বোৎকৃষ্ট পন্থা।",
+                                    "পরিশ্রম সৌভাগ্যের প্রসূতি।",
+                                    "বিপদেই প্রকৃত বন্ধুর পরিচয়।",
+                                    "অহংকার পতনের মূল।"
+                                ).forEach { q ->
+                                    StudioChipOption(
+                                        label = q,
+                                        selected = outroQuoteText == q,
+                                        accentColor = StudioAmber,
+                                        onClick = {
+                                            outroQuoteText = q
+                                            persistBranding(outroQuote = q)
+                                        }
+                                    )
+                                }
+                                if (outroQuoteText.isNotBlank()) {
+                                    StudioChipOption(
+                                        label = tr("মুছুন", "Clear"),
+                                        selected = false,
+                                        accentColor = StudioCyan,
+                                        onClick = {
+                                            outroQuoteText = ""
+                                            persistBranding(outroQuote = "")
+                                        }
+                                    )
+                                }
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1321,6 +1438,63 @@ fun ExportScreen(
                             Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = StudioCyan, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(tr("চ্যাপ্টার লিস্ট কপি করুন", "Copy Chapters"), color = StudioCyan, maxLines = 1)
+                        }
+                    }
+                }
+
+                // Printable Voice-Over & Shooting Checklist Card
+                val checklistText = remember(project.title, project.scenes) {
+                    buildString {
+                        appendLine("🎬 ${project.title} — ভয়েস ও শুটিং চেকলিস্ট")
+                        appendLine("মোট দৃশ্য: ${project.scenes.size}")
+                        appendLine()
+                        project.scenes.forEachIndexed { idx, sc ->
+                            val sp = sc.speakerName.ifBlank { "কথক" }
+                            val line = sc.dialogue.ifBlank { sc.narration }.ifBlank { "(নীরব দৃশ্য)" }
+                            appendLine("${idx + 1}. [${"%.1f".format(sc.durationSec)}s | ${sc.cameraAngle.labelBn}] $sp: $line")
+                        }
+                    }.trim()
+                }
+                Surface(
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    border = BorderStroke(1.dp, StudioSuccess.copy(alpha = 0.40f)),
+                    modifier = Modifier.fillMaxWidth().testTag("export_shooting_checklist_card")
+                ) {
+                    Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(tr("ভয়েস-ওভার ও শুটিং চেকলিস্ট কার্ড", "Voice-Over & Shooting Checklist"), style = MaterialTheme.typography.titleSmall, color = StudioSuccess)
+                        Text(checklistText, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                            OutlinedButton(
+                                onClick = {
+                                    clipboard.setText(AnnotatedString(checklistText))
+                                    onShowInfo("শুটিং চেকলিস্ট কপি হয়েছে!")
+                                },
+                                border = BorderStroke(1.dp, StudioSuccess),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("copy_shooting_checklist_btn")
+                            ) {
+                                Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = StudioSuccess, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(tr("কপি", "Copy"), color = StudioSuccess, maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    runCatching {
+                                        val intent = Intent(Intent.ACTION_SEND).apply {
+                                            type = "text/plain"
+                                            putExtra(Intent.EXTRA_SUBJECT, project.title)
+                                            putExtra(Intent.EXTRA_TEXT, checklistText)
+                                        }
+                                        context.startActivity(Intent.createChooser(intent, "চেকলিস্ট শেয়ার করুন"))
+                                    }
+                                },
+                                border = BorderStroke(1.dp, StudioCyan),
+                                modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("share_shooting_checklist_btn")
+                            ) {
+                                Icon(Icons.Rounded.Share, contentDescription = null, tint = StudioCyan, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(tr("শেয়ার", "Share"), color = StudioCyan, maxLines = 1)
+                            }
                         }
                     }
                 }

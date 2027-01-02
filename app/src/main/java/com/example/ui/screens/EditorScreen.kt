@@ -47,7 +47,6 @@ import androidx.compose.material.icons.rounded.CropFree
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MovieFilter
 import androidx.compose.material.icons.rounded.MusicNote
@@ -124,13 +123,22 @@ import com.example.data.local.StudioFavoritesStore
 import com.example.data.model.ActionOverlayEffect
 import com.example.data.model.AgeLookPreset
 import com.example.data.model.BackgroundLifeEffect
+import com.example.data.model.BodyBuild
+import com.example.data.model.CharacterAuraEffect
 import com.example.data.model.CharacterEntryStyle
+import com.example.data.model.ClothingStyle
+import com.example.data.model.EmojiRainEffect
 import com.example.data.model.EmotionType
+import com.example.data.model.EyeGazeDirection
+import com.example.data.model.FaceShape
 import com.example.data.model.FacialHairStyle
+import com.example.data.model.FestiveDecorEffect
+import com.example.data.model.FootwearStyle
 import com.example.data.model.FrameOverlay
 import com.example.data.model.HairStyle
 import com.example.data.model.HeldProp
 import com.example.data.model.ImpactEffect
+import com.example.data.model.LightRayEffect
 import com.example.data.model.MoodPreset
 import com.example.data.model.PropType
 import com.example.data.model.ReactionSticker
@@ -138,6 +146,7 @@ import com.example.data.model.TraditionalDetail
 import com.example.data.model.VoiceSpacePreset
 import com.example.data.model.SceneSpec
 import com.example.data.model.SfxPreset
+import com.example.data.model.SpeechBubbleStyle
 import com.example.data.model.StudioProject
 import com.example.data.model.SubtitlePosition
 import com.example.data.model.SubtitleStyle
@@ -326,7 +335,7 @@ fun EditorScreen(
             val voice = currentScene.voiceAudioPath
             val hasDialogueVoice = !voice.isNullOrBlank()
             if (hasDialogueVoice) {
-                audioController.playVoice(voice!!, project.voiceVolume)
+                audioController.playVoice(voice, project.voiceVolume)
                 // Smooth live BGM auto-ducking while dialogue voiceover plays
                 audioController.updateBgmVolume((project.bgMusicVolume * 0.28f).coerceIn(0f, 1f))
             } else {
@@ -582,7 +591,9 @@ fun EditorScreen(
                                     showSubtitle = currentScene.showSubtitle,
                                     subtitleSizeSp = project.subtitleSizeSp,
                                     density = density * 0.72f,
-                                    voiceAmplitude = liveVoiceAmp
+                                    voiceAmplitude = liveVoiceAmp,
+                                    sceneIndex = shownIdx,
+                                    totalScenes = project.scenes.size
                                 )
                             } else {
                                 SceneRenderer2D.drawScene(
@@ -596,7 +607,9 @@ fun EditorScreen(
                                     showSubtitle = currentScene.showSubtitle,
                                     subtitleSizeSp = project.subtitleSizeSp,
                                     density = density * 0.72f,
-                                    voiceAmplitude = liveVoiceAmp
+                                    voiceAmplitude = liveVoiceAmp,
+                                    sceneIndex = shownIdx,
+                                    totalScenes = project.scenes.size
                                 )
                             }
                         }
@@ -1438,6 +1451,348 @@ fun EditorScreen(
                                 }
                             }
 
+                            // 1-Tap Smart Mood & Pose Sync (based on scene emotion)
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateScene(currentScene.id) { sc ->
+                                        val em = sc.emotion
+                                        val autoAction = when (em) {
+                                            EmotionType.JOY -> CharacterAction.WAVE
+                                            EmotionType.EXCITED -> CharacterAction.JUMP
+                                            EmotionType.SAD -> CharacterAction.CRY
+                                            EmotionType.ANGRY -> CharacterAction.ANGRY_GESTURE
+                                            EmotionType.TENSE, EmotionType.MYSTERY -> CharacterAction.SURPRISED
+                                            EmotionType.CALM -> CharacterAction.TALK
+                                        }
+                                        val autoAngle = when (em) {
+                                            EmotionType.SAD, EmotionType.TENSE -> CameraAngle.CLOSE_UP
+                                            EmotionType.ANGRY -> CameraAngle.LOW_ANGLE
+                                            EmotionType.MYSTERY -> CameraAngle.DUTCH_ANGLE
+                                            else -> CameraAngle.MEDIUM_SHOT
+                                        }
+                                        sc.copy(
+                                            cameraAngle = autoAngle,
+                                            characters = sc.characters.map { ch ->
+                                                ch.copy(emotion = em, action = autoAction)
+                                            }
+                                        )
+                                    }
+                                },
+                                border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.75f)),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("auto_mood_pose_sync_btn")
+                            ) {
+                                Text("আবেগ অনুযায়ী অটো ভঙ্গি ও ক্যামেরা (Smart Sync)", color = StudioViolet, maxLines = 1)
+                            }
+
+                            // 1-Tap Smart Scene Matcher (reads dialogue + narration + title)
+                            var lastSmartMatchLabel by remember(currentScene.id) { mutableStateOf<String?>(null) }
+                            OutlinedButton(
+                                onClick = {
+                                    val txt = "${currentScene.title} ${currentScene.dialogue} ${currentScene.narration}".lowercase()
+                                    val match = when {
+                                        txt.contains("বৃষ্টি") || txt.contains("বর্ষা") ->
+                                            Triple(BackgroundTheme.MONSOON_RAIN, WeatherEffect.RAIN, "বর্ষাকাল + বৃষ্টি")
+                                        txt.contains("নদী") || txt.contains("নৌকা") || txt.contains("ঘাট") ->
+                                            Triple(BackgroundTheme.RIVER_GHAT, WeatherEffect.NONE, "নদীর ঘাট + নৌকা")
+                                        txt.contains("স্কুল") || txt.contains("ছাত্র") ->
+                                            Triple(BackgroundTheme.BANGLADESH_SCHOOL, WeatherEffect.NONE, "স্কুল প্রাঙ্গণ")
+                                        txt.contains("কলেজ") || txt.contains("ক্যাম্পাস") ->
+                                            Triple(BackgroundTheme.COLLEGE_CAMPUS, WeatherEffect.NONE, "কলেজ ক্যাম্পাস")
+                                        txt.contains("ঈদ") || txt.contains("চাঁদ") ->
+                                            Triple(BackgroundTheme.EID_FESTIVAL, WeatherEffect.CONFETTI, "ঈদ উৎসব + চাঁদ-তারা")
+                                        txt.contains("বৈশাখ") || txt.contains("মেলা") ->
+                                            Triple(BackgroundTheme.POHELA_BOISHAKH, WeatherEffect.CONFETTI, "পহেলা বৈশাখ + ফানুস")
+                                        txt.contains("চা") || txt.contains("দোকান") || txt.contains("টং") ->
+                                            Triple(BackgroundTheme.TEA_STALL, WeatherEffect.NONE, "চায়ের দোকান")
+                                        txt.contains("ঢাকা") || txt.contains("শহর") || txt.contains("ট্রাফিক") ->
+                                            Triple(BackgroundTheme.DHAKA_STREET, WeatherEffect.NONE, "শহরের রাস্তা + রিকশা")
+                                        txt.contains("রাত") || txt.contains("অন্ধকার") || txt.contains("ভূত") ->
+                                            Triple(BackgroundTheme.NIGHT_CITY, WeatherEffect.FIREFLIES, "রাতের শহর + জোনাকি")
+                                        txt.contains("শীত") || txt.contains("কুয়াশা") || txt.contains("কুয়াশা") ->
+                                            Triple(BackgroundTheme.WINTER_MORNING, WeatherEffect.MIST, "শীতের সকাল + কুয়াশা")
+                                        txt.contains("গ্রাম") || txt.contains("মাঠ") || txt.contains("ধান") ->
+                                            Triple(BackgroundTheme.PADDY_FIELD, WeatherEffect.BUTTERFLIES, "ধানের ক্ষেত + প্রজাপতি")
+                                        else ->
+                                            Triple(BackgroundTheme.GREEN_FIELD, WeatherEffect.NONE, "সবুজ মাঠ + পাখি")
+                                    }
+                                    val matchedLife = when (match.first) {
+                                        BackgroundTheme.RIVER_GHAT -> BackgroundLifeEffect.SAILING_BOAT
+                                        BackgroundTheme.DHAKA_STREET, BackgroundTheme.TEA_STALL -> BackgroundLifeEffect.MOVING_RICKSHAW
+                                        BackgroundTheme.PADDY_FIELD, BackgroundTheme.GREEN_FIELD -> BackgroundLifeEffect.FLYING_BIRDS
+                                        else -> currentScene.backgroundLife
+                                    }
+                                    val matchedFestive = when (match.first) {
+                                        BackgroundTheme.EID_FESTIVAL -> FestiveDecorEffect.EID_MOON_STARS
+                                        BackgroundTheme.POHELA_BOISHAKH -> FestiveDecorEffect.BOISHAKH_LANTERNS
+                                        else -> FestiveDecorEffect.NONE
+                                    }
+                                    val matchedTime = when (match.first) {
+                                        BackgroundTheme.NIGHT_CITY, BackgroundTheme.EID_FESTIVAL -> TimeOfDay.MIDNIGHT
+                                        BackgroundTheme.WINTER_MORNING -> TimeOfDay.DAWN
+                                        BackgroundTheme.RIVER_GHAT -> TimeOfDay.GOLDEN_HOUR
+                                        BackgroundTheme.TEA_STALL -> TimeOfDay.EVENING
+                                        else -> TimeOfDay.AUTO
+                                    }
+                                    onUpdateScene(currentScene.id) { sc ->
+                                        sc.copy(
+                                            backgroundTheme = match.first,
+                                            weatherEffect = match.second,
+                                            backgroundLife = matchedLife,
+                                            festiveDecor = matchedFestive,
+                                            timeOfDay = matchedTime
+                                        )
+                                    }
+                                    lastSmartMatchLabel = "ম্যাচ হয়েছে: ${match.third}"
+                                },
+                                border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.8f)),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("smart_scene_match_btn")
+                            ) {
+                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioCyan, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("সংলাপ থেকে অটো ব্যাকগ্রাউন্ড ম্যাচ", color = StudioCyan, maxLines = 1)
+                            }
+                            if (lastSmartMatchLabel != null) {
+                                Text(
+                                    lastSmartMatchLabel.orEmpty(),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = StudioSuccess
+                                )
+                            }
+
+                            // Cinematic Light Rays & Lens Flare
+                            Text("সিনেম্যাটিক আলোর রশ্মি (Light Rays)", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                LightRayEffect.entries.forEach { lr ->
+                                    StudioChipOption(
+                                        label = lr.localizedLabel(editorLang),
+                                        selected = currentScene.lightRayEffect == lr,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(lightRayEffect = lr) } },
+                                        modifier = Modifier.testTag("light_ray_${lr.id}")
+                                    )
+                                }
+                            }
+
+                            // Custom Rubber Stamp / Badge Overlay
+                            OutlinedTextField(
+                                value = currentScene.stampBadgeText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(stampBadgeText = txt.take(18)) } },
+                                label = { Text("স্ট্যাম্প / ব্যাজ ওভারলে (উপরে ডানে)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("stamp_badge_input")
+                            )
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf("সাবধান!", "সুপারহিট!", "আসল সত্য!", "কমেডি!", "🔥 ভাইরাল").forEach { preset ->
+                                    StudioChipOption(
+                                        label = preset,
+                                        selected = currentScene.stampBadgeText == preset,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(stampBadgeText = preset) } }
+                                    )
+                                }
+                                if (currentScene.stampBadgeText.isNotBlank()) {
+                                    StudioChipOption(
+                                        label = "মুছুন",
+                                        selected = false,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(stampBadgeText = "") } }
+                                    )
+                                }
+                            }
+
+                            // Emoji & Petal Rain
+                            Text("ইমোজি ও ফুলের পাপড়ি বৃষ্টি", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                EmojiRainEffect.entries.forEach { er ->
+                                    StudioChipOption(
+                                        label = er.localizedLabel(editorLang),
+                                        selected = currentScene.emojiRain == er,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(emojiRain = er) } },
+                                        modifier = Modifier.testTag("emoji_rain_${er.id}")
+                                    )
+                                }
+                            }
+
+                            // Speech Bubble Styles
+                            Text("স্পিচ বাবল স্টাইল", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                SpeechBubbleStyle.entries.forEach { bs ->
+                                    StudioChipOption(
+                                        label = bs.localizedLabel(editorLang),
+                                        selected = currentScene.speechBubbleStyle == bs,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(speechBubbleStyle = bs) } },
+                                        modifier = Modifier.testTag("bubble_style_${bs.id}")
+                                    )
+                                }
+                            }
+
+                            // Animated Character Name-Plate
+                            OutlinedTextField(
+                                value = currentScene.namePlateText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(namePlateText = txt.take(40)) } },
+                                label = { Text("চরিত্র পরিচিতি নেম-প্লেট (যেমন: রহিম • চায়ের দোকানদার)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("name_plate_input")
+                            )
+
+                            // Scene Speed Control
+                            Text(
+                                "দৃশ্যের গতি (Speed): ${"%.2f".format(currentScene.playbackSpeed)}x",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StudioCyan
+                            )
+                            Slider(
+                                value = currentScene.playbackSpeed.coerceIn(0.55f, 1.6f),
+                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(playbackSpeed = v) } },
+                                valueRange = 0.55f..1.6f,
+                                modifier = Modifier.testTag("scene_speed_slider")
+                            )
+
+                            // Auto Multi-Shot Camera Rhythm & Footstep Dust
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("অটো মাল্টি-শট ক্যামেরা (Wide→Medium→Close)", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = currentScene.autoShotRhythm,
+                                    onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(autoShotRhythm = on) } },
+                                    modifier = Modifier.testTag("auto_shot_rhythm_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("হাঁটা/দৌড়ে পায়ের ধুলা (Footstep Dust)", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = currentScene.footstepDustEnabled,
+                                    onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(footstepDustEnabled = on) } },
+                                    modifier = Modifier.testTag("footstep_dust_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("বক্তার দিকে অটো তাকানো (Auto Look-At)", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = currentScene.autoLookAtSpeaker,
+                                    onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(autoLookAtSpeaker = on) } },
+                                    modifier = Modifier.testTag("auto_look_at_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("শ্রোতার মাথা নাড়া (Listener Nod)", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = currentScene.listenerNodEnabled,
+                                    onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(listenerNodEnabled = on) } },
+                                    modifier = Modifier.testTag("listener_nod_switch")
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("বাতাসে চুল/ওড়না দোলা (Breeze Sway)", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = currentScene.breezeMotionEnabled,
+                                    onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(breezeMotionEnabled = on) } },
+                                    modifier = Modifier.testTag("breeze_motion_switch")
+                                )
+                            }
+
+                            // Scene Warmth & Vignette Sliders
+                            Text(
+                                "রঙের উষ্ণতা (Warmth): ${(currentScene.colorWarmth * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StudioAmber
+                            )
+                            Slider(
+                                value = currentScene.colorWarmth.coerceIn(-1f, 1f),
+                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(colorWarmth = v) } },
+                                valueRange = -1f..1f,
+                                modifier = Modifier.testTag("scene_warmth_slider")
+                            )
+                            Text(
+                                "ভিনেট ডার্কনেস (Vignette): ${(currentScene.vignetteStrength * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = StudioViolet
+                            )
+                            Slider(
+                                value = currentScene.vignetteStrength.coerceIn(0f, 1f),
+                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(vignetteStrength = v) } },
+                                valueRange = 0f..1f,
+                                modifier = Modifier.testTag("scene_vignette_slider")
+                            )
+
+                            // Bangladeshi Festive & Seasonal Decor
+                            Text("বাংলাদেশী উৎসব ও মৌসুমি ডেকোরেশন", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FestiveDecorEffect.entries.forEach { fd ->
+                                    StudioChipOption(
+                                        label = fd.localizedLabel(editorLang),
+                                        selected = currentScene.festiveDecor == fd,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(festiveDecor = fd) } },
+                                        modifier = Modifier.testTag("festive_decor_${fd.id}")
+                                    )
+                                }
+                            }
+
+                            // Cinema Letterbox, Scene Counter, Rim-Light & Dual VS Frame Toggles
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("সিনেমা লেটারবক্স (২১:৯ কালো বর্ডার)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = currentScene.cinemaLetterbox,
+                                            onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(cinemaLetterbox = on) } },
+                                            modifier = Modifier.testTag("scene_cinema_letterbox_switch")
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("কোণে দৃশ্য কাউন্টার ব্যাজ (দৃশ্য ১/৫)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = currentScene.showSceneCounter,
+                                            onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(showSceneCounter = on) } },
+                                            modifier = Modifier.testTag("scene_counter_switch")
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("চরিত্রের রিম-লাইট ও পায়ের প্রতিফলন", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = currentScene.characterRimLight,
+                                            onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(characterRimLight = on) } },
+                                            modifier = Modifier.testTag("rim_light_switch")
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                                        Text("মুখোমুখি ডুয়েল ফ্রেম (VS লড়াই লুক)", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                                        Switch(
+                                            checked = currentScene.dualFaceOffMode,
+                                            onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(dualFaceOffMode = on) } },
+                                            modifier = Modifier.testTag("dual_face_off_switch")
+                                        )
+                                    }
+                                }
+                            }
+
                             // Auto Eye-Blink & Micro-Motion Toggle
                             Surface(
                                 shape = RoundedCornerShape(12.dp),
@@ -2069,6 +2424,763 @@ fun EditorScreen(
                                         modifier = Modifier.testTag("bindi_switch")
                                     )
                                 }
+
+                                // 1-Tap Bangladeshi Character Archetypes
+                                Text("১-ট্যাপ বাংলাদেশী চরিত্র প্রিসেট", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "চায়ের দোকানদার মামা",
+                                        "রিকশাচালক",
+                                        "ডাক্তার আপা",
+                                        "পুলিশ ভাই",
+                                        "গ্রামের কৃষক",
+                                        "স্কুল শিক্ষক",
+                                        "ইমাম/হুজুর",
+                                        "পাড়ার বড় ভাই"
+                                    ).forEach { role ->
+                                        StudioChipOption(
+                                            label = role,
+                                            selected = false,
+                                            accentColor = StudioSuccess,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id != activeChar.id) ch else when (role) {
+                                                            "চায়ের দোকানদার মামা" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.LUNGI_FOTUA,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.GAMCHA_SCARF,
+                                                                heldProp = HeldProp.KETTLE,
+                                                                facialHair = FacialHairStyle.MUSTACHE,
+                                                                footwear = FootwearStyle.SANDALS,
+                                                                skinToneHex = "#C68642",
+                                                                bodyBuild = BodyBuild.CHUBBY,
+                                                                colorHex = "#E2E8F0",
+                                                                secondaryColorHex = "#16A34A"
+                                                            )
+                                                            "রিকশাচালক" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.LUNGI_FOTUA,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.GAMCHA_SCARF,
+                                                                heldProp = HeldProp.NONE,
+                                                                facialHair = FacialHairStyle.FULL_BEARD,
+                                                                footwear = FootwearStyle.SANDALS,
+                                                                skinToneHex = "#A06438",
+                                                                bodyBuild = BodyBuild.SLIM,
+                                                                colorHex = "#0EA5E9",
+                                                                secondaryColorHex = "#B91C1C"
+                                                            )
+                                                            "ডাক্তার আপা" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.DOCTOR_APRON,
+                                                                hairStyle = HairStyle.HIJAB,
+                                                                traditionalDetail = TraditionalDetail.NONE,
+                                                                heldProp = HeldProp.BOOK,
+                                                                facialHair = FacialHairStyle.NONE,
+                                                                footwear = FootwearStyle.SANDALS,
+                                                                skinToneHex = "#F1C27D",
+                                                                bodyBuild = BodyBuild.NORMAL,
+                                                                colorHex = "#0D9488",
+                                                                secondaryColorHex = "#F8FAFC",
+                                                                earringsEnabled = true
+                                                            )
+                                                            "পুলিশ ভাই" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.POLICE_UNIFORM,
+                                                                hairStyle = HairStyle.CAP,
+                                                                traditionalDetail = TraditionalDetail.NONE,
+                                                                heldProp = HeldProp.TORCHLIGHT,
+                                                                facialHair = FacialHairStyle.MUSTACHE,
+                                                                footwear = FootwearStyle.SCHOOL_SHOES,
+                                                                skinToneHex = "#C68642",
+                                                                bodyBuild = BodyBuild.CHUBBY,
+                                                                thickBrows = true,
+                                                                colorHex = "#1D4E89",
+                                                                secondaryColorHex = "#0F172A"
+                                                            )
+                                                            "গ্রামের কৃষক" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.LUNGI_FOTUA,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.MATHAL_HAT,
+                                                                heldProp = HeldProp.SICKLE,
+                                                                facialHair = FacialHairStyle.FULL_BEARD,
+                                                                footwear = FootwearStyle.BAREFOOT,
+                                                                skinToneHex = "#A06438",
+                                                                bodyBuild = BodyBuild.SLIM,
+                                                                colorHex = "#FEF3C7",
+                                                                secondaryColorHex = "#15803D"
+                                                            )
+                                                            "স্কুল শিক্ষক" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.PANJABI,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.NONE,
+                                                                heldProp = HeldProp.BOOK,
+                                                                facialHair = FacialHairStyle.MUSTACHE,
+                                                                footwear = FootwearStyle.SANDALS,
+                                                                skinToneHex = "#E0AC69",
+                                                                bodyBuild = BodyBuild.NORMAL,
+                                                                colorHex = "#E2E8F0",
+                                                                secondaryColorHex = "#334155"
+                                                            )
+                                                            "ইমাম/হুজুর" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.JUBBA_IMAM,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.TOPI_CAP,
+                                                                heldProp = HeldProp.BOOK,
+                                                                facialHair = FacialHairStyle.WHITE_BEARD,
+                                                                footwear = FootwearStyle.NAGRA,
+                                                                skinToneHex = "#E0AC69",
+                                                                bodyBuild = BodyBuild.NORMAL,
+                                                                colorHex = "#F8FAFC",
+                                                                secondaryColorHex = "#CBD5E1"
+                                                            )
+                                                            else -> ch.copy(
+                                                                clothingStyle = ClothingStyle.FESTIVE_BOISHAKH,
+                                                                hairStyle = HairStyle.SPIKY,
+                                                                traditionalDetail = TraditionalDetail.GAMCHA_SCARF,
+                                                                heldProp = HeldProp.MOBILE_PHONE,
+                                                                facialHair = FacialHairStyle.FULL_BEARD,
+                                                                footwear = FootwearStyle.SNEAKERS,
+                                                                skinToneHex = "#C68642",
+                                                                bodyBuild = BodyBuild.CHUBBY,
+                                                                thickBrows = true,
+                                                                colorHex = "#FEF2F2",
+                                                                secondaryColorHex = "#DC2626"
+                                                            )
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Desi Skin Tone Palette Chips
+                                Text("দেশি গায়ের রঙ", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "উজ্জ্বল ফর্সা" to "#F5CBA7",
+                                        "হালকা শ্যামলা" to "#E0AC69",
+                                        "শ্যামলা" to "#C68642",
+                                        "তামাটে" to "#A06438"
+                                    ).forEach { (label, hex) ->
+                                        StudioChipOption(
+                                            label = label,
+                                            selected = activeChar.skinToneHex.equals(hex, ignoreCase = true),
+                                            accentColor = StudioAmber,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(skinToneHex = hex) else ch
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // BD Clothing Style Chips
+                                Text("পোশাকের ধরন", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    ClothingStyle.entries.forEach { cs ->
+                                        StudioChipOption(
+                                            label = cs.labelBn,
+                                            selected = activeChar.clothingStyle == cs,
+                                            accentColor = StudioCyan,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(clothingStyle = cs) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("clothing_style_${cs.name.lowercase()}")
+                                        )
+                                    }
+                                }
+
+                                // Body Build
+                                Text("শারীরিক গঠন", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    BodyBuild.entries.forEach { bb ->
+                                        StudioChipOption(
+                                            label = bb.localizedLabel(editorLang),
+                                            selected = activeChar.bodyBuild == bb,
+                                            accentColor = StudioViolet,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(bodyBuild = bb) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("body_build_${bb.id}")
+                                        )
+                                    }
+                                }
+
+                                // Footwear Style
+                                Text("পায়ের জুতা / স্যান্ডেল", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FootwearStyle.entries.forEach { fw ->
+                                        StudioChipOption(
+                                            label = fw.localizedLabel(editorLang),
+                                            selected = activeChar.footwear == fw,
+                                            accentColor = StudioAmber,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(footwear = fw) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("footwear_${fw.id}")
+                                        )
+                                    }
+                                }
+
+                                // Eye Gaze Direction
+                                Text("চোখের দৃষ্টি", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    EyeGazeDirection.entries.forEach { eg ->
+                                        StudioChipOption(
+                                            label = eg.localizedLabel(editorLang),
+                                            selected = activeChar.eyeGaze == eg,
+                                            accentColor = StudioCyan,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(eyeGaze = eg) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("eye_gaze_${eg.id}")
+                                        )
+                                    }
+                                }
+
+                                // Character Aura Effect
+                                Text("চরিত্রের অরা ইফেক্ট", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CharacterAuraEffect.entries.forEach { ca ->
+                                        StudioChipOption(
+                                            label = ca.localizedLabel(editorLang),
+                                            selected = activeChar.auraEffect == ca,
+                                            accentColor = StudioViolet,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(auraEffect = ca) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("char_aura_${ca.id}")
+                                        )
+                                    }
+                                }
+
+                                // BD Character Facial & Jewelry Toggles
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("কানের দুল (Earrings)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.earringsEnabled,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(earringsEnabled = on) else ch }) } },
+                                        modifier = Modifier.testTag("earrings_switch")
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("ভয়ের ঘামের ফোঁটা (Sweat Drop)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.sweatDropEnabled,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(sweatDropEnabled = on) else ch }) } },
+                                        modifier = Modifier.testTag("sweat_drop_switch")
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("চোখের জল (Tears)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.tearsEnabled,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(tearsEnabled = on) else ch }) } },
+                                        modifier = Modifier.testTag("tears_switch")
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("মুখের তিল (Mole)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.moleEnabled,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(moleEnabled = on) else ch }) } },
+                                        modifier = Modifier.testTag("mole_switch")
+                                    )
+                                }
+                                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                    Text("ঘন ভ্রু (Thick Brows)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.thickBrows,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(thickBrows = on) else ch }) } },
+                                        modifier = Modifier.testTag("thick_brows_switch")
+                                    )
+                                }
+
+                                // Face Shape & Height Scale
+                                Text("মুখের আকার (Face Shape)", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FaceShape.entries.forEach { fs ->
+                                        StudioChipOption(
+                                            label = fs.localizedLabel(editorLang),
+                                            selected = activeChar.faceShape == fs,
+                                            accentColor = StudioCyan,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(faceShape = fs) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("face_shape_${fs.id}")
+                                        )
+                                    }
+                                }
+                                Text(
+                                    "চরিত্রের উচ্চতা: ${(activeChar.heightScale * 100).toInt()}%",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StudioAmber
+                                )
+                                Slider(
+                                    value = activeChar.heightScale.coerceIn(0.78f, 1.22f),
+                                    onValueChange = { v ->
+                                        onUpdateScene(currentScene.id) { sc ->
+                                            sc.copy(characters = sc.characters.map { ch ->
+                                                if (ch.id == activeChar.id) ch.copy(heightScale = v) else ch
+                                            })
+                                        }
+                                    },
+                                    valueRange = 0.78f..1.22f,
+                                    modifier = Modifier.testTag("char_height_slider")
+                                )
+
+                                // Desi Jewelry, Accessories & Micro-FX Toggles (chip grid for compact touch ergonomics)
+                                Text("দেশি গয়না, অ্যাক্সেসরি ও মাইক্রো-FX", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StudioChipOption(
+                                        label = "চুড়ি",
+                                        selected = activeChar.banglesEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(banglesEnabled = !ch.banglesEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_bangles")
+                                    )
+                                    StudioChipOption(
+                                        label = "হাতঘড়ি",
+                                        selected = activeChar.watchEnabled,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(watchEnabled = !ch.watchEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_watch")
+                                    )
+                                    StudioChipOption(
+                                        label = "সানগ্লাস",
+                                        selected = activeChar.sunglassesEnabled,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(sunglassesEnabled = !ch.sunglassesEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_sunglasses")
+                                    )
+                                    StudioChipOption(
+                                        label = "সিঁদুর",
+                                        selected = activeChar.sindoorEnabled,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(sindoorEnabled = !ch.sindoorEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_sindoor")
+                                    )
+                                    StudioChipOption(
+                                        label = "গলার মালা",
+                                        selected = activeChar.necklaceEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(necklaceEnabled = !ch.necklaceEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_necklace")
+                                    )
+                                    StudioChipOption(
+                                        label = "আইডি কার্ড",
+                                        selected = activeChar.idCardEnabled,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(idCardEnabled = !ch.idCardEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_id_card")
+                                    )
+                                    StudioChipOption(
+                                        label = "স্টেথোস্কোপ",
+                                        selected = activeChar.stethoscopeEnabled,
+                                        accentColor = StudioSuccess,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(stethoscopeEnabled = !ch.stethoscopeEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_stethoscope")
+                                    )
+                                    StudioChipOption(
+                                        label = "অফিস টাই",
+                                        selected = activeChar.tieEnabled,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(tieEnabled = !ch.tieEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_tie")
+                                    )
+                                    StudioChipOption(
+                                        label = "পান খাওয়া ঠোঁট",
+                                        selected = activeChar.paanLipsEnabled,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(paanLipsEnabled = !ch.paanLipsEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_paan_lips")
+                                    )
+                                    StudioChipOption(
+                                        label = "ডার্ক সার্কেল",
+                                        selected = activeChar.darkCirclesEnabled,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(darkCirclesEnabled = !ch.darkCirclesEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_dark_circles")
+                                    )
+                                    StudioChipOption(
+                                        label = "মজার দাঁত",
+                                        selected = activeChar.goofyToothEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(goofyToothEnabled = !ch.goofyToothEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_goofy_tooth")
+                                    )
+                                    StudioChipOption(
+                                        label = "লাল গাল/লজ্জা",
+                                        selected = activeChar.blushEnabled,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(blushEnabled = !ch.blushEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_blush")
+                                    )
+                                    StudioChipOption(
+                                        label = "রাগের শিরা",
+                                        selected = activeChar.angryVeinFx,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(angryVeinFx = !ch.angryVeinFx) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_angry_vein")
+                                    )
+                                    StudioChipOption(
+                                        label = "তারা/হার্ট চোখ",
+                                        selected = activeChar.starHeartEyesFx,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(starHeartEyesFx = !ch.starHeartEyesFx) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_star_eyes")
+                                    )
+                                    StudioChipOption(
+                                        label = "শ্বাস/কাঁধ নড়া",
+                                        selected = activeChar.shoulderBreathEnabled,
+                                        accentColor = StudioSuccess,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(shoulderBreathEnabled = !ch.shoulderBreathEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_shoulder_breath")
+                                    )
+                                }
+
+                                // Lifelike Face & Hand Realism Toggles
+                                Text("জীবন্ত মুখ, হাত ও আবহাওয়া ডিটেইল", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    StudioChipOption(
+                                        label = "ঘুমঘুম চোখ",
+                                        selected = activeChar.sleepyEyesEnabled,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(sleepyEyesEnabled = !ch.sleepyEyesEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_sleepy_eyes")
+                                    )
+                                    StudioChipOption(
+                                        label = "শীতের বাষ্প",
+                                        selected = activeChar.coldBreathFx,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(coldBreathFx = !ch.coldBreathFx) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_cold_breath")
+                                    )
+                                    StudioChipOption(
+                                        label = "মাথায় গামছা",
+                                        selected = activeChar.headGamchaEnabled,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(headGamchaEnabled = !ch.headGamchaEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_head_gamcha")
+                                    )
+                                    StudioChipOption(
+                                        label = "হাতে মেহেদি",
+                                        selected = activeChar.mehndiHandsEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(mehndiHandsEnabled = !ch.mehndiHandsEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_mehndi_hands")
+                                    )
+                                    StudioChipOption(
+                                        label = "ব্যান্ডেজ",
+                                        selected = activeChar.bandageEnabled,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(bandageEnabled = !ch.bandageEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_bandage")
+                                    )
+                                    StudioChipOption(
+                                        label = "লাল নাক",
+                                        selected = activeChar.redNoseEnabled,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(redNoseEnabled = !ch.redNoseEnabled) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_red_nose")
+                                    )
+                                    StudioChipOption(
+                                        label = "সফট ছায়া",
+                                        selected = activeChar.softCelShading,
+                                        accentColor = StudioSuccess,
+                                        onClick = { onUpdateScene(currentScene.id) { sc -> sc.copy(characters = sc.characters.map { ch -> if (ch.id == activeChar.id) ch.copy(softCelShading = !ch.softCelShading) else ch }) } },
+                                        modifier = Modifier.testTag("toggle_soft_cel_shading")
+                                    )
+                                }
+
+                                // Separate Beard/Mustache Color Chips
+                                Text("দাড়ি/গোঁফের আলাদা রঙ", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "" to "চুলের মতো",
+                                        "#1E1B4B" to "কালো",
+                                        "#E2E8F0" to "পাকা সাদা",
+                                        "#B45309" to "মেহেদি লাল",
+                                        "#5D4037" to "বাদামী"
+                                    ).forEach { (hex, label) ->
+                                        StudioChipOption(
+                                            label = label,
+                                            selected = activeChar.facialHairColorHex.equals(hex, ignoreCase = true),
+                                            accentColor = StudioAmber,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(facialHairColorHex = hex) else ch
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // Extra 8 Ready-Made BD Character Archetypes
+                                Text("আরও ৮টি জনপ্রিয় দেশি চরিত্র প্রিসেট", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "কমেডি মামা",
+                                        "গ্রামের দাদি",
+                                        "অফিস বস",
+                                        "ক্রিকেট ভক্ত",
+                                        "উকিল সাহেব",
+                                        "মাদ্রাসার ছাত্র",
+                                        "ফেরিওয়ালা",
+                                        "বর/কনে"
+                                    ).forEach { role ->
+                                        StudioChipOption(
+                                            label = role,
+                                            selected = false,
+                                            accentColor = StudioCyan,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id != activeChar.id) ch else when (role) {
+                                                            "কমেডি মামা" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.PANJABI,
+                                                                hairStyle = HairStyle.BALD,
+                                                                facialHair = FacialHairStyle.MUSTACHE,
+                                                                heldProp = HeldProp.HAND_FAN,
+                                                                bodyBuild = BodyBuild.CHUBBY,
+                                                                faceShape = FaceShape.ROUND,
+                                                                goofyToothEnabled = true,
+                                                                watchEnabled = true,
+                                                                colorHex = "#F59E0B",
+                                                                secondaryColorHex = "#78350F"
+                                                            )
+                                                            "গ্রামের দাদি" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.SAREE,
+                                                                hairStyle = HairStyle.BUN,
+                                                                hairColorHex = "#E2E8F0",
+                                                                ageWrinkles = true,
+                                                                paanLipsEnabled = true,
+                                                                traditionalDetail = TraditionalDetail.GHOMTA_DUPATTA,
+                                                                heldProp = HeldProp.WALKING_STICK,
+                                                                banglesEnabled = true,
+                                                                colorHex = "#F8FAFC",
+                                                                secondaryColorHex = "#64748B"
+                                                            )
+                                                            "অফিস বস" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.FORMAL,
+                                                                hairStyle = HairStyle.SIDE_PART,
+                                                                tieEnabled = true,
+                                                                idCardEnabled = true,
+                                                                watchEnabled = true,
+                                                                sunglassesEnabled = true,
+                                                                heldProp = HeldProp.SUITCASE,
+                                                                faceShape = FaceShape.SQUARE,
+                                                                colorHex = "#1E293B",
+                                                                secondaryColorHex = "#DC2626"
+                                                            )
+                                                            "ক্রিকেট ভক্ত" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.SPORTS_JERSEY,
+                                                                hairStyle = HairStyle.SPIKY,
+                                                                heldProp = HeldProp.CRICKET_BAT,
+                                                                footwear = FootwearStyle.SNEAKERS,
+                                                                starHeartEyesFx = true,
+                                                                colorHex = "#15803D",
+                                                                secondaryColorHex = "#DC2626"
+                                                            )
+                                                            "উকিল সাহেব" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.LAWYER_COAT,
+                                                                hairStyle = HairStyle.SIDE_PART,
+                                                                heldProp = HeldProp.BOOK,
+                                                                watchEnabled = true,
+                                                                thickBrows = true,
+                                                                colorHex = "#0F172A",
+                                                                secondaryColorHex = "#F8FAFC"
+                                                            )
+                                                            "মাদ্রাসার ছাত্র" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.JUBBA_IMAM,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.TOPI_CAP,
+                                                                heldProp = HeldProp.BOOK,
+                                                                heightScale = 0.84f,
+                                                                colorHex = "#F8FAFC",
+                                                                secondaryColorHex = "#0284C7"
+                                                            )
+                                                            "ফেরিওয়ালা" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.LUNGI_FOTUA,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.GAMCHA_SCARF,
+                                                                heldProp = HeldProp.MURI_CONE,
+                                                                footwear = FootwearStyle.SANDALS,
+                                                                sweatDropEnabled = true,
+                                                                colorHex = "#0EA5E9",
+                                                                secondaryColorHex = "#B45309"
+                                                            )
+                                                            else -> ch.copy(
+                                                                clothingStyle = ClothingStyle.BRIDAL_LEHENGA,
+                                                                hairStyle = HairStyle.BUN,
+                                                                traditionalDetail = TraditionalDetail.GROOM_PAGRI,
+                                                                banglesEnabled = true,
+                                                                necklaceEnabled = true,
+                                                                earringsEnabled = true,
+                                                                blushEnabled = true,
+                                                                colorHex = "#B91C1C",
+                                                                secondaryColorHex = "#FBBF24"
+                                                            )
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+
+                                // 8 New 1-Tap Realistic BD Archetypes (Batch 14)
+                                Text("৮টি জীবন্ত বাংলাদেশী চরিত্র প্রিসেট", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "টিভি রিপোর্টার",
+                                        "নদীর মাঝি",
+                                        "নার্স আপা",
+                                        "ফায়ার ফাইটার",
+                                        "গার্মেন্টস কর্মী",
+                                        "অসুস্থ রোগী",
+                                        "কলেজ শিক্ষার্থী",
+                                        "দোয়া-রত মুরুব্বি"
+                                    ).forEach { role ->
+                                        StudioChipOption(
+                                            label = role,
+                                            selected = false,
+                                            accentColor = StudioError,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id != activeChar.id) ch else when (role) {
+                                                            "টিভি রিপোর্টার" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.FORMAL,
+                                                                hairStyle = HairStyle.SIDE_PART,
+                                                                tieEnabled = true,
+                                                                idCardEnabled = true,
+                                                                watchEnabled = true,
+                                                                heldProp = HeldProp.MICROPHONE,
+                                                                action = CharacterAction.TALK,
+                                                                faceShape = FaceShape.OVAL,
+                                                                softCelShading = true,
+                                                                colorHex = "#1E3A8A",
+                                                                secondaryColorHex = "#DC2626"
+                                                            )
+                                                            "নদীর মাঝি" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.LUNGI_FOTUA,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                headGamchaEnabled = true,
+                                                                facialHair = FacialHairStyle.MUSTACHE,
+                                                                heldProp = HeldProp.OAR,
+                                                                footwear = FootwearStyle.BAREFOOT,
+                                                                sweatDropEnabled = true,
+                                                                softCelShading = true,
+                                                                colorHex = "#0F766E",
+                                                                secondaryColorHex = "#B45309"
+                                                            )
+                                                            "নার্স আপা" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.NURSE_UNIFORM,
+                                                                hairStyle = HairStyle.BUN,
+                                                                stethoscopeEnabled = true,
+                                                                idCardEnabled = true,
+                                                                watchEnabled = true,
+                                                                heldProp = HeldProp.WATER_BOTTLE,
+                                                                softCelShading = true,
+                                                                colorHex = "#F8FAFC",
+                                                                secondaryColorHex = "#0EA5E9"
+                                                            )
+                                                            "ফায়ার ফাইটার" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.FIRE_FIGHTER,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                bodyBuild = BodyBuild.CHUBBY,
+                                                                faceShape = FaceShape.SQUARE,
+                                                                thickBrows = true,
+                                                                sweatDropEnabled = true,
+                                                                heldProp = HeldProp.TORCHLIGHT,
+                                                                footwear = FootwearStyle.SNEAKERS,
+                                                                colorHex = "#DC2626",
+                                                                secondaryColorHex = "#FBBF24"
+                                                            )
+                                                            "গার্মেন্টস কর্মী" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.GARMENT_WORKER,
+                                                                hairStyle = HairStyle.BRAIDED,
+                                                                idCardEnabled = true,
+                                                                banglesEnabled = true,
+                                                                mehndiHandsEnabled = true,
+                                                                heldProp = HeldProp.TIFFIN_BOX,
+                                                                softCelShading = true,
+                                                                colorHex = "#0284C7",
+                                                                secondaryColorHex = "#F59E0B"
+                                                            )
+                                                            "অসুস্থ রোগী" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.WINTER_SHAWL,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                sleepyEyesEnabled = true,
+                                                                bandageEnabled = true,
+                                                                redNoseEnabled = true,
+                                                                coldBreathFx = true,
+                                                                action = CharacterAction.SHIVER,
+                                                                heldProp = HeldProp.CRUTCH,
+                                                                darkCirclesEnabled = true,
+                                                                colorHex = "#64748B",
+                                                                secondaryColorHex = "#94A3B8"
+                                                            )
+                                                            "কলেজ শিক্ষার্থী" -> ch.copy(
+                                                                clothingStyle = ClothingStyle.COLLEGE_STUDENT,
+                                                                hairStyle = HairStyle.LONG_CURLY,
+                                                                idCardEnabled = true,
+                                                                heldProp = HeldProp.BOOK,
+                                                                footwear = FootwearStyle.SCHOOL_SHOES,
+                                                                blushEnabled = true,
+                                                                softCelShading = true,
+                                                                colorHex = "#FFFFFF",
+                                                                secondaryColorHex = "#1D4ED8"
+                                                            )
+                                                            else -> ch.copy(
+                                                                clothingStyle = ClothingStyle.JUBBA_IMAM,
+                                                                hairStyle = HairStyle.SHORT,
+                                                                traditionalDetail = TraditionalDetail.TOPI_CAP,
+                                                                facialHair = FacialHairStyle.WHITE_BEARD,
+                                                                facialHairColorHex = "#E2E8F0",
+                                                                ageWrinkles = true,
+                                                                action = CharacterAction.PRAY_DUA,
+                                                                softCelShading = true,
+                                                                colorHex = "#F8FAFC",
+                                                                secondaryColorHex = "#15803D"
+                                                            )
+                                                        }
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
                             }
 
                             Text("আবহাওয়া / ইফেক্ট", style = MaterialTheme.typography.titleSmall)
@@ -2082,6 +3194,18 @@ fun EditorScreen(
                                     )
                                 }
                             }
+                            Text(
+                                "আবহাওয়ার তীব্রতা: ${(currentScene.weatherIntensity * 100).toInt()}%",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (currentScene.weatherEffect != WeatherEffect.NONE) StudioViolet else MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Slider(
+                                value = currentScene.weatherIntensity.coerceIn(0.25f, 1.8f),
+                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(weatherIntensity = v) } },
+                                valueRange = 0.25f..1.8f,
+                                enabled = currentScene.weatherEffect != WeatherEffect.NONE,
+                                modifier = Modifier.testTag("weather_intensity_slider")
+                            )
 
                             Text("ট্রানজিশন", style = MaterialTheme.typography.titleSmall)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -2212,6 +3336,122 @@ fun EditorScreen(
                                         selected = currentScene.voicePreset == vp,
                                         accentColor = StudioCyan,
                                         onClick = { onUpdateScene(currentScene.id) { it.copy(voicePreset = vp) } }
+                                    )
+                                }
+                            }
+
+                            // 1-Tap Voice Character Pitch/Speed Presets
+                            Text("১-ট্যাপ চরিত্রের কণ্ঠ প্রিসেট", style = MaterialTheme.typography.titleSmall, color = StudioAmber)
+                            val charVoicePresets = remember {
+                                listOf(
+                                    Triple("শিশু", Triple(1.32f, 1.08f, VoiceEffect.CHILD), StudioAmber),
+                                    Triple("বৃদ্ধা", Triple(0.78f, 0.85f, VoiceEffect.ELDER_GRANDPARENT), StudioViolet),
+                                    Triple("খলনায়ক", Triple(0.70f, 0.90f, VoiceEffect.GHOST_HORROR), StudioError),
+                                    Triple("সংবাদ পাঠক", Triple(1.0f, 1.10f, VoiceEffect.RADIO_HOST), StudioCyan),
+                                    Triple("রোবট", Triple(0.95f, 1.00f, VoiceEffect.ROBOT), StudioSuccess),
+                                    Triple("স্বাভাবিক", Triple(1.0f, 1.0f, VoiceEffect.NONE), StudioCyan)
+                                )
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                charVoicePresets.forEach { (label, cfg, tint) ->
+                                    val (pVal, sVal, fxVal) = cfg
+                                    val isSelected = currentScene.voiceEffect == fxVal &&
+                                        kotlin.math.abs(currentScene.voicePitchOverride - pVal) < 0.06f &&
+                                        kotlin.math.abs(currentScene.voiceSpeedOverride - sVal) < 0.06f
+                                    StudioChipOption(
+                                        label = label,
+                                        selected = isSelected,
+                                        accentColor = tint,
+                                        onClick = {
+                                            onUpdateScene(currentScene.id) {
+                                                it.copy(
+                                                    voicePitchOverride = pVal,
+                                                    voiceSpeedOverride = sVal,
+                                                    voiceEffect = fxVal
+                                                )
+                                            }
+                                        }
+                                    )
+                                }
+                            }
+
+                            // Live Word Count & Reading Speed Coach
+                            val coachText = currentScene.dialogue.ifBlank { currentScene.narration }.trim()
+                            val wordCount = if (coachText.isEmpty()) 0 else coachText.split(Regex("\\s+")).count { it.isNotBlank() }
+                            val durSecSafe = currentScene.durationSec.toFloat().coerceAtLeast(1.0f)
+                            val wordsPerSec = wordCount / durSecSafe
+                            val (speedLabel, speedColor, isTooFast) = when {
+                                wordCount == 0 -> Triple("সংলাপ লিখুন", MaterialTheme.colorScheme.onSurfaceVariant, false)
+                                wordsPerSec > 2.8f -> Triple("⚠ খুব দ্রুত — সময় বাড়ান", StudioError, true)
+                                wordsPerSec < 1.1f -> Triple("ধীর ও নাটকীয়", StudioAmber, false)
+                                else -> Triple("✓ সঠিক গতি", StudioSuccess, false)
+                            }
+                            val recommendedDur = ((wordCount / 2.2) + 0.8).coerceIn(2.0, 20.0)
+                            val roundedRecDur = (kotlin.math.round(recommendedDur * 2.0) / 2.0)
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = speedColor.copy(alpha = 0.12f),
+                                border = BorderStroke(1.dp, speedColor.copy(alpha = 0.42f)),
+                                modifier = Modifier.fillMaxWidth().testTag("reading_speed_coach_card")
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "শব্দ: $wordCount • ${"%.1f".format(wordsPerSec)} শব্দ/সেকেন্ড",
+                                            style = MaterialTheme.typography.labelMedium
+                                        )
+                                        Text(
+                                            speedLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = speedColor
+                                        )
+                                    }
+                                    if (isTooFast && roundedRecDur > currentScene.durationSec + 0.25) {
+                                        OutlinedButton(
+                                            onClick = { onUpdateScene(currentScene.id) { it.copy(durationSec = roundedRecDur) } },
+                                            border = BorderStroke(1.dp, StudioError.copy(alpha = 0.7f)),
+                                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("extend_duration_reading_coach_btn")
+                                        ) {
+                                            Text(
+                                                "নিরাপদ সময় করুন (${"%.1f".format(roundedRecDur)}s)",
+                                                color = StudioError,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // 1-Tap Dramatic Sting Trigger (appends TimedSfxCue + plays preview)
+                            Text("১-ট্যাপ ড্রামাটিক স্টিং / সাউন্ড হিট", style = MaterialTheme.typography.titleSmall, color = StudioViolet)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(
+                                    SfxPreset.SUSPENSE_BOOM to "⚡ সাসপেন্স বুম",
+                                    SfxPreset.SCHOOL_BELL to "🔔 স্কুল ঘণ্টা",
+                                    SfxPreset.APPLAUSE to "👏 হাততালি",
+                                    SfxPreset.SPARKLE to "✨ জাদুর সুর"
+                                ).forEach { (preset, label) ->
+                                    StudioChipOption(
+                                        label = label,
+                                        selected = false,
+                                        accentColor = StudioViolet,
+                                        onClick = {
+                                            audioController.playSfx(preset, 0.8f)
+                                            val insertAt = (currentScene.durationSec.toFloat() * 0.15f).coerceIn(0.2f, 2.0f)
+                                            val newCue = TimedSfxCue(
+                                                atSec = insertAt,
+                                                sfxPreset = preset,
+                                                volume = 0.85f
+                                            )
+                                            onUpdateScene(currentScene.id) {
+                                                it.copy(timedSfxCues = (it.timedSfxCues + newCue).sortedBy { c -> c.atSec })
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("sting_trigger_${preset.id}")
                                     )
                                 }
                             }
@@ -2711,6 +3951,31 @@ fun EditorScreen(
                                         checked = currentScene.subtitleOutlineEnabled,
                                         onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(subtitleOutlineEnabled = on) } },
                                         modifier = Modifier.testTag("subtitle_outline_switch")
+                                    )
+                                }
+                            }
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, StudioAmber.copy(alpha = if (currentScene.autoEmojiSubtitle) 0.45f else 0.16f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("সাবটাইটেলে অটো ইমোজি", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "আবেগ অনুযায়ী লেখার শেষে ইমোজি (😄 😢 😡 🔥)",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = currentScene.autoEmojiSubtitle,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(autoEmojiSubtitle = on) } },
+                                        modifier = Modifier.testTag("auto_emoji_subtitle_switch")
                                     )
                                 }
                             }
