@@ -1,6 +1,9 @@
 package com.example.media
 
 import android.content.Context
+import android.media.AudioAttributes
+import android.media.AudioFormat
+import android.media.AudioTrack
 import android.media.MediaMetadataRetriever
 import android.media.MediaPlayer
 import android.media.MediaRecorder
@@ -14,7 +17,13 @@ import com.example.core.BanglaPronunciationHelper
 import com.example.core.VoiceAgeProfile
 import com.example.data.model.BgMusicPreset
 import com.example.data.model.SfxPreset
+import com.example.data.model.VoiceEffect
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -37,6 +46,9 @@ class AudioController(private val context: Context) {
     private var voicePlayer: MediaPlayer? = null
     private var bgmPlayer: MediaPlayer? = null
     private var sfxPlayer: MediaPlayer? = null
+    private var dspTrack: AudioTrack? = null
+    private var dspJob: Job? = null
+    private val dspScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var tts: TextToSpeech? = null
     private var ttsReady = false
 
@@ -392,7 +404,106 @@ class AudioController(private val context: Context) {
         }
     }
 
+    /**
+     * Live DSP voice effect preview: decodes voice audio, runs VoiceEffectProcessor,
+     * and plays the processed PCM immediately via AudioTrack before MP4 export.
+     */
+    fun playVoiceWithEffect(
+        pathOrUri: String,
+        effect: VoiceEffect,
+        volume: Float = 1.0f,
+        cleanup: Boolean = false,
+        trimStartSec: Float = 0f,
+        trimEndSec: Float = 0f,
+        fadeInSec: Float = 0f,
+        fadeOutSec: Float = 0f,
+        pitchOverride: Float = 1.0f,
+        speedOverride: Float = 1.0f,
+        onComplete: () -> Unit = {}
+    ) {
+        val hasPitchSpeed = kotlin.math.abs(pitchOverride - 1.0f) > 0.02f || kotlin.math.abs(speedOverride - 1.0f) > 0.02f
+        val needsDsp = effect != VoiceEffect.NONE || cleanup || hasPitchSpeed || trimStartSec > 0.05f || trimEndSec > 0.1f || fadeInSec > 0.05f || fadeOutSec > 0.05f
+        if (!needsDsp) {
+            playVoice(pathOrUri, volume, 0, onComplete)
+            return
+        }
+        stopVoice()
+        dspJob = dspScope.launch {
+            val played = runCatching {
+                val raw = AudioMixer.decodeToMonoFloat(context, pathOrUri)
+                if (raw.isEmpty()) return@runCatching false
+                val startIdx = (trimStartSec.coerceAtLeast(0f) * AudioMixer.SAMPLE_RATE).toInt().coerceIn(0, raw.lastIndex)
+                val endIdx = if (trimEndSec > trimStartSec + 0.1f) {
+                    (trimEndSec * AudioMixer.SAMPLE_RATE).toInt().coerceIn(startIdx + 1, raw.size)
+                } else raw.size
+                val trimmed = raw.copyOfRange(startIdx, endIdx)
+                val cleaned = if (cleanup) VoiceCleanupProcessor.process(trimmed, AudioMixer.SAMPLE_RATE) else trimmed
+                val pitched = VoicePitchSpeedProcessor.process(cleaned, AudioMixer.SAMPLE_RATE, pitchOverride, speedOverride)
+                val processed = if (effect != VoiceEffect.NONE) VoiceEffectProcessor.process(pitched, AudioMixer.SAMPLE_RATE, effect) else pitched
+                AudioMixer.applyFadeInOut(processed, AudioMixer.SAMPLE_RATE, fadeInSec, fadeOutSec)
+                val vol = volume.coerceIn(0f, 1f)
+                val pcm = ShortArray(processed.size) { i ->
+                    (processed[i] * vol * 32767f).toInt().coerceIn(-32767, 32767).toShort()
+                }
+                val minBuf = AudioTrack.getMinBufferSize(
+                    AudioMixer.SAMPLE_RATE,
+                    AudioFormat.CHANNEL_OUT_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT
+                ).coerceAtLeast(4096)
+                val track = AudioTrack.Builder()
+                    .setAudioAttributes(
+                        AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                            .build()
+                    )
+                    .setAudioFormat(
+                        AudioFormat.Builder()
+                            .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
+                            .setSampleRate(AudioMixer.SAMPLE_RATE)
+                            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
+                            .build()
+                    )
+                    .setBufferSizeInBytes(minBuf)
+                    .setTransferMode(AudioTrack.MODE_STREAM)
+                    .build()
+                dspTrack = track
+                track.play()
+                var offset = 0
+                val chunk = 2048
+                while (offset < pcm.size && isActive) {
+                    val count = minOf(chunk, pcm.size - offset)
+                    track.write(pcm, offset, count)
+                    offset += count
+                }
+                runCatching {
+                    track.stop()
+                    track.release()
+                }
+                if (dspTrack === track) dspTrack = null
+                true
+            }.onFailure { err ->
+                Log.w(TAG, "Live DSP preview failed: ${err.message}")
+            }.getOrDefault(false)
+
+            if (!played && isActive) {
+                withContext(Dispatchers.Main) {
+                    playVoice(pathOrUri, volume, 0, onComplete)
+                }
+            } else if (isActive) {
+                withContext(Dispatchers.Main) { onComplete() }
+            }
+        }
+    }
+
     fun stopVoice() {
+        dspJob?.cancel()
+        dspJob = null
+        runCatching {
+            dspTrack?.stop()
+            dspTrack?.release()
+        }
+        dspTrack = null
         runCatching {
             voicePlayer?.stop()
             voicePlayer?.release()
@@ -607,6 +718,11 @@ class AudioController(private val context: Context) {
         if (file.exists() && file.length() > 1000) return file
 
         val sampleRate = 22050
+        val folkPcm = TraditionalBgmSynth.synthesize(preset, sampleRate)
+        if (folkPcm != null) {
+            writePcmWav(file, folkPcm, sampleRate)
+            return file
+        }
         val durationSec = 8.0
         val totalSamples = (sampleRate * durationSec).toInt()
         val pcm = ShortArray(totalSamples)

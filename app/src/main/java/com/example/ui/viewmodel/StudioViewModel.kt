@@ -14,10 +14,12 @@ import com.example.data.ai.AiStudioRepository
 import com.example.data.ai.DetailedTranscriptResult
 import com.example.data.ai.VoiceChatMessage
 import com.example.data.cloud.FirestoreStudioRepository
+import com.example.data.local.ChannelBrandingStore
 import com.example.data.local.DialogueLabLine
 import com.example.data.local.DialogueLabStore
 import com.example.data.local.StudioDatabase
 import com.example.data.local.StudioRepository
+import com.example.media.BanglaPdfManualGenerator
 import com.google.firebase.Firebase
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestoreException
@@ -363,6 +365,47 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
+    fun trimLongScenesForPacing(maxSec: Double = 6.5) {
+        var changedCount = 0
+        updateActiveProject { project ->
+            project.copy(
+                scenes = project.scenes.map { sc ->
+                    if (sc.durationSec > 8.0) {
+                        changedCount++
+                        sc.copy(durationSec = maxSec)
+                    } else {
+                        sc
+                    }
+                }
+            )
+        }
+        _uiState.update {
+            it.copy(
+                infoMessage = if (changedCount > 0) {
+                    "${changedCount}টি দীর্ঘ দৃশ্য ${"%.1f".format(maxSec)} সেকেন্ডে ছোট করা হয়েছে।"
+                } else {
+                    "কোনো দৃশ্য ৮ সেকেন্ডের বেশি নয়।"
+                }
+            )
+        }
+    }
+
+    fun autoSyncSceneDurations() {
+        updateActiveProject { project ->
+            project.copy(
+                scenes = project.scenes.map { sc ->
+                    val text = sc.dialogue.ifBlank { sc.narration }.trim()
+                    val raw = if (text.isEmpty()) 4.5 else (3.0 + text.length / 13.0)
+                    val rounded = (kotlin.math.round(raw * 2.0) / 2.0).coerceIn(3.0, 12.0)
+                    sc.copy(durationSec = rounded)
+                }
+            )
+        }
+        _uiState.update {
+            it.copy(infoMessage = "বাংলা সংলাপের দৈর্ঘ্য অনুযায়ী সব দৃশ্যের সময় স্বয়ংক্রিয়ভাবে সেট হয়েছে!")
+        }
+    }
+
     fun saveDialogueLabAsProject(
         title: String,
         lines: List<DialogueLabLine>,
@@ -388,13 +431,15 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     ambiencePreset != SfxPreset.NONE -> ambiencePreset
                     else -> SfxPreset.NONE
                 }
-                val customSoundName = line.customSfxId?.let { id ->
-                    customSounds.firstOrNull { it.id == id }?.name
+                val matchedCustomSound = line.customSfxId?.let { id ->
+                    customSounds.firstOrNull { it.id == id }
                 }
                 val noteParts = buildList {
                     if (idx == 0 && openingSfxPreset != SfxPreset.NONE) add("Opening SFX: ${openingSfxPreset.labelBn}")
                     if (ambiencePreset != SfxPreset.NONE) add("Ambience: ${ambiencePreset.labelBn}")
-                    if (customSoundName != null) add("Custom SFX: $customSoundName")
+                    if (matchedCustomSound != null) add("Custom SFX: ${matchedCustomSound.name}")
+                    if (!line.voiceAudioPath.isNullOrBlank()) add("Self-Dubbed Audio")
+                    if (line.voiceEffect.id != "none") add("FX: ${line.voiceEffect.labelBn}")
                     add("Voice: ${line.ageProfile.labelBn} (P:${"%.2f".format(line.pitch)}, R:${"%.2f".format(line.speechRate)})")
                 }
                 val effectiveVolume = if (idx == 0 && openingSfxPreset != SfxPreset.NONE && line.sfxPreset == SfxPreset.NONE) {
@@ -414,6 +459,10 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                     backgroundTheme = line.backgroundTheme,
                     sfxPreset = effectiveSfx,
                     sfxVolume = effectiveVolume.coerceIn(0.10f, 1.0f),
+                    customSfxPath = matchedCustomSound?.filePath,
+                    customSfxName = matchedCustomSound?.name.orEmpty(),
+                    voiceAudioPath = line.voiceAudioPath,
+                    voiceEffect = line.voiceEffect,
                     shotNotes = noteParts.joinToString(" | "),
                     voicePreset = matchedChar.voicePreset,
                     subtitleStyle = SubtitleStyle.KARAOKE_POP,
@@ -2773,6 +2822,11 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 )
             }
             try {
+                val branding = ChannelBrandingStore.load(getApplication(), project.id)
+                val epBadge = if (branding.showEpisodeBadge) {
+                    Regex("পর্ব\\s*[০-৯0-9]+").find(project.title)?.value
+                        ?: project.episodeNumber?.let { "পর্ব $it" }.orEmpty()
+                } else ""
                 val res = VideoExporter.exportProjectToMp4(
                     context = getApplication(),
                     project = project,
@@ -2780,7 +2834,19 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                         quality = quality,
                         showWatermark = showWatermark,
                         includeIntroOutro = includeIntroOutro,
-                        creatorCredit = creatorCredit.trim()
+                        creatorCredit = creatorCredit.trim(),
+                        channelName = branding.channelName,
+                        channelTagline = branding.channelTagline,
+                        brandingTemplateId = branding.template.id,
+                        showSubscribeCta = branding.showSubscribeCta,
+                        logoPath = branding.logoPath,
+                        logoScale = branding.logoScale,
+                        logoOpacity = branding.logoOpacity,
+                        episodeBadge = epBadge,
+                        watermarkCorner = branding.watermarkCorner.id,
+                        showProgressBar = branding.showProgressBar,
+                        progressBarAtTop = branding.progressBarAtTop,
+                        bitrateMultiplier = if (branding.dataSaverMode) 0.55f else 1.0f
                     ),
                     onProgress = { p, msg ->
                         _uiState.update { s ->
@@ -2935,6 +3001,111 @@ class StudioViewModel(application: Application) : AndroidViewModel(application) 
                 _uiState.update { it.copy(infoMessage = "থাম্বনেইল পোস্টার PNG তৈরি হয়েছে!") }
             }.onFailure { err ->
                 _uiState.update { it.copy(errorMessage = "পোস্টার তৈরি ব্যর্থ: ${err.localizedMessage ?: "ত্রুটি"}") }
+            }
+        }
+    }
+
+    fun exportAndShareProThumbnail(config: VideoExporter.ThumbnailConfig) {
+        val project = _uiState.value.activeProject ?: return
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    asyncTask = AsyncTaskState(
+                        isRunning = true,
+                        title = "প্রো বাংলা থাম্বনেইল তৈরি",
+                        statusText = "বোল্ড বাংলা শিরোনাম ও ব্যাজসহ PNG রেন্ডার হচ্ছে..."
+                    )
+                )
+            }
+            val res = withContext(Dispatchers.Default) {
+                VideoExporter.exportProThumbnail(getApplication(), project, config)
+            }
+            _uiState.update { it.copy(asyncTask = AsyncTaskState(isRunning = false)) }
+            res.onSuccess { file ->
+                shareExportedFile(file, "image/png", "প্রো বাংলা থাম্বনেইল শেয়ার করুন")
+                _uiState.update { it.copy(infoMessage = "প্রো বাংলা থাম্বনেইল PNG তৈরি হয়েছে!") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = "থাম্বনেইল তৈরি ব্যর্থ: ${err.localizedMessage ?: "ত্রুটি"}") }
+            }
+        }
+    }
+
+    fun importCustomBackgroundPhoto(sceneId: String, uri: Uri) {
+        viewModelScope.launch {
+            val savedPath = withContext(Dispatchers.IO) {
+                runCatching {
+                    val dir = File(getApplication<Application>().filesDir, "custom_bg").apply { mkdirs() }
+                    val outFile = File(dir, "bg_${System.currentTimeMillis()}.jpg")
+                    getApplication<Application>().contentResolver.openInputStream(uri)?.use { input ->
+                        outFile.outputStream().use { output -> input.copyTo(output) }
+                    } ?: return@runCatching null
+                    outFile.absolutePath.takeIf { outFile.exists() && outFile.length() > 64L }
+                }.getOrNull()
+            }
+            if (savedPath != null) {
+                updateScene(sceneId) { it.copy(imageUri = savedPath) }
+                _uiState.update { it.copy(infoMessage = "নিজস্ব ব্যাকগ্রাউন্ড ছবি স্থায়ীভাবে সেভ হয়েছে!") }
+            } else {
+                _uiState.update { it.copy(errorMessage = "ছবিটি পড়া যায়নি, অন্য ছবি চেষ্টা করুন।") }
+            }
+        }
+    }
+
+    fun duplicateActiveProjectAsNextEpisode() {
+        val source = _uiState.value.activeProject ?: return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val partRegex = Regex("পর্ব\\s*(\\d+)")
+            val nextTitle = partRegex.find(source.title)?.let { m ->
+                val n = (m.groupValues[1].toIntOrNull() ?: 1) + 1
+                source.title.replace(m.value, "পর্ব $n")
+            } ?: "${source.title} — পর্ব ২"
+            val clonedScenes = source.scenes.map { sc ->
+                sc.copy(id = UUID.randomUUID().toString())
+            }
+            val newProject = source.copy(
+                id = UUID.randomUUID().toString(),
+                title = nextTitle.take(64),
+                episodeNumber = (source.episodeNumber ?: 1) + 1,
+                scenes = clonedScenes,
+                timeline = null,
+                createdAt = now,
+                updatedAt = now
+            )
+            // Copy channel branding too
+            val oldBranding = ChannelBrandingStore.load(getApplication(), source.id)
+            ChannelBrandingStore.save(getApplication(), oldBranding, newProject.id)
+            repository.saveProject(newProject)
+            _uiState.update {
+                it.copy(
+                    activeProject = newProject,
+                    selectedSceneIndex = 0,
+                    infoMessage = "\"${newProject.title}\" তৈরি হয়েছে — এখন নতুন পর্বটি এডিট করুন!"
+                )
+            }
+        }
+    }
+
+    fun exportAndShareBanglaPdfManual() {
+        activeJob?.cancel()
+        activeJob = viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    asyncTask = AsyncTaskState(
+                        isRunning = true,
+                        title = "বাংলা PDF ইউজার ম্যানুয়াল তৈরি",
+                        statusText = "সব নতুন ফিচারের নির্দেশিকা তৈরি হচ্ছে..."
+                    )
+                )
+            }
+            val res = BanglaPdfManualGenerator.generateManualPdf(getApplication())
+            _uiState.update { it.copy(asyncTask = AsyncTaskState(isRunning = false)) }
+            res.onSuccess { file ->
+                shareExportedFile(file, "application/pdf", "বাংলা PDF ইউজার ম্যানুয়াল শেয়ার করুন")
+                _uiState.update { it.copy(infoMessage = "আপডেটেড বাংলা PDF ম্যানুয়াল তৈরি হয়েছে!") }
+            }.onFailure { err ->
+                _uiState.update { it.copy(errorMessage = "PDF তৈরি ব্যর্থ: ${err.localizedMessage ?: "ত্রুটি"}") }
             }
         }
     }

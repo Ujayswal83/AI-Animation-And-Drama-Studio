@@ -526,12 +526,18 @@ fun AnimeStudioApp(
                                     onExportSrt = viewModel::exportAndShareSrt,
                                     onExportContactSheet = viewModel::exportAndShareContactSheet,
                                     onExportPoster = viewModel::exportAndSharePoster,
+                                    onExportProThumbnail = viewModel::exportAndShareProThumbnail,
                                     onExportScriptTxt = viewModel::exportAndShareScriptTxt,
                                     onExportJsonBackup = viewModel::exportAndShareJsonBackup,
+                                    onImportJsonBackup = viewModel::importProjectFromJson,
+                                    onDuplicateNextEpisode = viewModel::duplicateActiveProjectAsNextEpisode,
+                                    onExportBanglaPdfManual = viewModel::exportAndShareBanglaPdfManual,
                                     onGeneratePublishingKit = viewModel::generatePublishingKit,
                                     onApplySubtitleStyleAll = viewModel::applySubtitleStyleToAll,
                                     onApplyPlatformPreset = viewModel::applyExportPlatformPreset,
                                     onApplyBackgroundAll = viewModel::applyBackgroundToAllScenes,
+                                    onTrimLongScenes = viewModel::trimLongScenesForPacing,
+                                    onAutoSyncDurations = viewModel::autoSyncSceneDurations,
                                     onShowInfo = viewModel::showInfo
                                 )
                             } else {

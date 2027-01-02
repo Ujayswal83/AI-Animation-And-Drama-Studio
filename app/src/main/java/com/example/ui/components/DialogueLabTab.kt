@@ -1,5 +1,9 @@
 package com.example.ui.components
 
+import android.Manifest
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -24,9 +28,12 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Landscape
+import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.RecordVoiceOver
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Stop
+import androidx.core.content.ContextCompat
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -42,6 +49,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -60,13 +68,16 @@ import com.example.core.LocalAppLanguage
 import com.example.core.VoiceAgeProfile
 import com.example.core.localizedLabel
 import com.example.core.tr
+import com.example.data.ai.BanglaScriptParser
 import com.example.data.ai.BangladeshiScriptWizard
 import com.example.data.local.DialogueLabLine
 import com.example.data.local.DialogueLabStore
 import com.example.data.model.BackgroundTheme
 import com.example.data.model.SfxPreset
 import com.example.data.model.StudioStarterCast
+import com.example.data.model.VoiceEffect
 import com.example.media.AudioController
+import java.io.File
 import com.example.ui.theme.StudioAmber
 import com.example.ui.theme.StudioCyan
 import com.example.ui.theme.StudioError
@@ -93,7 +104,11 @@ private val BD_SCENES_QUICK = listOf(
     BackgroundTheme.COLLEGE_CAMPUS,
     BackgroundTheme.TEA_STALL,
     BackgroundTheme.BAZAR_LANE,
-    BackgroundTheme.CLASSROOM
+    BackgroundTheme.CLASSROOM,
+    BackgroundTheme.POHELA_BOISHAKH,
+    BackgroundTheme.EID_FESTIVAL,
+    BackgroundTheme.MONSOON_RAIN,
+    BackgroundTheme.WINTER_MORNING
 )
 
 private val LAB_SFX_OPTIONS = listOf(
@@ -138,6 +153,8 @@ fun DialogueLabTab(
     var wizardTopic by remember { mutableStateOf("বর্ষায় গ্রামের সকাল") }
     var isGenerating by remember { mutableStateOf(false) }
     var wizardError by remember { mutableStateOf<String?>(null) }
+    var showPasteScript by remember { mutableStateOf(false) }
+    var pastedScriptText by remember { mutableStateOf("") }
 
     var openingSfx by remember { mutableStateOf(SfxPreset.VILLAGE_MORNING_BIRDS) }
     var globalAmbience by remember { mutableStateOf(SfxPreset.VILLAGE_MORNING_BIRDS) }
@@ -150,6 +167,43 @@ fun DialogueLabTab(
 
     var playingLineId by remember { mutableStateOf<String?>(null) }
     var playingCustomSoundId by remember { mutableStateOf<String?>(null) }
+    var recordingLineId by remember { mutableStateOf<String?>(null) }
+    var pendingRecordLineId by remember { mutableStateOf<String?>(null) }
+
+    val startLineRecording: (String) -> Unit = { lineId ->
+        audioController.stopSpeaking()
+        audioController.stopVoice()
+        audioController.stopSfx()
+        playingLineId = null
+        val file = audioController.startRecording()
+        if (file != null) {
+            recordingLineId = lineId
+            onShowMessage("নিজের কণ্ঠে ডাবিং রেকর্ড হচ্ছে... শেষ হলে Stop চাপুন।")
+        } else {
+            onShowMessage("মাইক্রোফোন চালু করা যায়নি।")
+        }
+    }
+
+    val recordPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        val targetId = pendingRecordLineId
+        pendingRecordLineId = null
+        if (granted && targetId != null) {
+            startLineRecording(targetId)
+        } else if (!granted) {
+            onShowMessage("ডাবিংয়ের জন্য মাইক্রোফোন অনুমতি প্রয়োজন।")
+        }
+    }
+
+    DisposableEffect(Unit) {
+        onDispose {
+            if (recordingLineId != null) {
+                audioController.stopRecording()
+            }
+            audioController.stopVoice()
+        }
+    }
 
     val allCast = remember(customChars) {
         StudioStarterCast.bangladeshiFamily + customChars.map { it.toBibleEntry() }
@@ -248,6 +302,73 @@ fun DialogueLabTab(
                         Icon(Icons.Rounded.AutoAwesome, contentDescription = null)
                         Spacer(Modifier.width(8.dp))
                         Text(tr("AI দিয়ে পুরো নাটক তৈরি করুন", "Generate Full Script with AI"), fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // 1.5 Paste-to-Timeline Offline Script Parser
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.35f)),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(
+                    onClick = { showPasteScript = !showPasteScript },
+                    border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.65f)),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("toggle_paste_script_btn")
+                ) {
+                    Text(
+                        tr(
+                            if (showPasteScript) "স্ক্রিপ্ট পেস্ট বক্স বন্ধ করুন" else "WhatsApp/নোট থেকে বাংলা স্ক্রিপ্ট পেস্ট করুন",
+                            if (showPasteScript) "Hide Paste Script" else "Paste Script → Auto Scenes"
+                        ),
+                        color = StudioAmber,
+                        maxLines = 1
+                    )
+                }
+                if (showPasteScript) {
+                    OutlinedTextField(
+                        value = pastedScriptText,
+                        onValueChange = { pastedScriptText = it },
+                        label = { Text(tr("উদাহরণ:\nমা: রাফি, তাড়াতাড়ি ওঠো!\nভাই: রিকশা নিয়ে বের হচ্ছি।", "Speaker: Dialogue")) },
+                        minLines = 3,
+                        maxLines = 7,
+                        modifier = Modifier.fillMaxWidth().testTag("paste_script_input")
+                    )
+                    Button(
+                        onClick = {
+                            val scenes = BanglaScriptParser.parseToScenes(pastedScriptText, allCast)
+                            if (scenes.isEmpty()) {
+                                onShowMessage("অন্তত এক লাইন সংলাপ পেস্ট করুন।")
+                            } else {
+                                lines = scenes.map { sc ->
+                                    val firstChar = sc.characters.firstOrNull()
+                                    val castMatch = allCast.firstOrNull { it.name == sc.speakerName }
+                                    val customMatch = customChars.firstOrNull { it.id == castMatch?.id }
+                                    DialogueLabLine(
+                                        speakerId = castMatch?.id ?: allCast.first().id,
+                                        speakerName = sc.speakerName.ifBlank { firstChar?.name ?: "চরিত্র" },
+                                        text = sc.dialogue.ifBlank { sc.narration },
+                                        backgroundTheme = sc.backgroundTheme,
+                                        sfxPreset = sc.sfxPreset,
+                                        emotion = sc.emotion,
+                                        ageProfile = customMatch?.ageProfile ?: VoiceAgeProfile.ADULT,
+                                        pitch = customMatch?.pitch ?: 1.0f,
+                                        speechRate = customMatch?.speechRate ?: 0.95f,
+                                        durationSec = sc.durationSec
+                                    )
+                                }
+                                showPasteScript = false
+                                onShowMessage("${lines.size}টি সংলাপ, দৃশ্য ও SFX স্বয়ংক্রিয়ভাবে তৈরি হয়েছে!")
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = StudioAmber, contentColor = Color.Black),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("apply_pasted_script_btn")
+                    ) {
+                        Text(tr("পেস্ট করা গল্প থেকে লাইন ও দৃশ্য বানান", "Parse Script to Scenes"), fontWeight = FontWeight.Bold)
                     }
                 }
             }
@@ -401,9 +522,14 @@ fun DialogueLabTab(
                             onClick = {
                                 if (isPlaying) {
                                     audioController.stopSpeaking()
+                                    audioController.stopVoice()
                                     audioController.stopSfx()
                                     playingLineId = null
                                 } else {
+                                    if (recordingLineId != null) {
+                                        audioController.stopRecording()
+                                        recordingLineId = null
+                                    }
                                     playingLineId = line.id
                                     playingCustomSoundId = null
                                     val duckedVol = (ambienceVolume * 0.30f).coerceAtLeast(0.10f)
@@ -414,18 +540,31 @@ fun DialogueLabTab(
                                     } else if (globalAmbience != SfxPreset.NONE) {
                                         audioController.playSfx(globalAmbience, duckedVol)
                                     }
-                                    audioController.speakTextWithTuning(
-                                        text = line.text.ifBlank { "সংলাপটি লিখুন" },
-                                        languageLabel = "বাংলা",
-                                        ageProfile = line.ageProfile,
-                                        pitch = line.pitch,
-                                        speechRate = line.speechRate,
-                                        applyBanglaPack = true,
-                                        onComplete = {
-                                            playingLineId = null
-                                            audioController.stopSfx()
-                                        }
-                                    )
+                                    val dubFile = line.voiceAudioPath?.let { File(it) }?.takeIf { it.exists() }
+                                    if (dubFile != null) {
+                                        audioController.playVoiceWithEffect(
+                                            pathOrUri = dubFile.absolutePath,
+                                            effect = line.voiceEffect,
+                                            volume = 1.0f,
+                                            onComplete = {
+                                                playingLineId = null
+                                                audioController.stopSfx()
+                                            }
+                                        )
+                                    } else {
+                                        audioController.speakTextWithTuning(
+                                            text = line.text.ifBlank { "সংলাপটি লিখুন" },
+                                            languageLabel = "বাংলা",
+                                            ageProfile = line.ageProfile,
+                                            pitch = line.pitch,
+                                            speechRate = line.speechRate,
+                                            applyBanglaPack = true,
+                                            onComplete = {
+                                                playingLineId = null
+                                                audioController.stopSfx()
+                                            }
+                                        )
+                                    }
                                 }
                             },
                             modifier = Modifier.testTag("preview_dialogue_line_$idx")
@@ -578,6 +717,106 @@ fun DialogueLabTab(
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
+                    }
+
+                    // Per-line Self-Dubbing (real mic recording) & Voice Effect DSP chips
+                    val isRecordingThisLine = recordingLineId == line.id
+                    val hasDub = !line.voiceAudioPath.isNullOrBlank() && File(line.voiceAudioPath).exists()
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                if (isRecordingThisLine) {
+                                    val recorded = audioController.stopRecording()
+                                    recordingLineId = null
+                                    if (recorded != null) {
+                                        val dubDir = File(context.filesDir, "dialogue_dubs").apply { mkdirs() }
+                                        val dest = File(dubDir, "dub_${System.currentTimeMillis()}.m4a")
+                                        runCatching {
+                                            recorded.copyTo(dest, overwrite = true)
+                                            recorded.delete()
+                                        }
+                                        val savedPath = if (dest.exists()) dest.absolutePath else recorded.absolutePath
+                                        val dur = audioController.getAudioDurationSec(savedPath).coerceIn(2.5, 14.0)
+                                        lines = lines.map {
+                                            if (it.id == line.id) it.copy(voiceAudioPath = savedPath, durationSec = dur) else it
+                                        }
+                                        onShowMessage("নিজের কণ্ঠ ডাবিং সেভ হয়েছে (${"%.1f".format(dur)}s)!")
+                                    } else {
+                                        onShowMessage("কোনো অডিও রেকর্ড হয়নি।")
+                                    }
+                                } else {
+                                    val granted = ContextCompat.checkSelfPermission(
+                                        context, Manifest.permission.RECORD_AUDIO
+                                    ) == PackageManager.PERMISSION_GRANTED
+                                    if (granted) {
+                                        startLineRecording(line.id)
+                                    } else {
+                                        pendingRecordLineId = line.id
+                                        recordPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                    }
+                                }
+                            },
+                            border = BorderStroke(1.dp, if (isRecordingThisLine) StudioError else StudioCyan),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                contentColor = if (isRecordingThisLine) StudioError else StudioCyan
+                            ),
+                            modifier = Modifier.heightIn(min = 48.dp).testTag("record_dub_line_$idx")
+                        ) {
+                            Icon(
+                                if (isRecordingThisLine) Icons.Rounded.Stop else Icons.Rounded.Mic,
+                                contentDescription = if (isRecordingThisLine) "রেকর্ডিং থামান" else "নিজের কণ্ঠ রেকর্ড করুন",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                when {
+                                    isRecordingThisLine -> tr("রেকর্ড থামান", "Stop Rec")
+                                    hasDub -> tr("আবার ডাব করুন", "Re-dub")
+                                    else -> tr("নিজের কণ্ঠে ডাবিং", "Record Dub")
+                                }
+                            )
+                        }
+                        if (hasDub) {
+                            StudioPillBadge(text = tr("ডাবিং যুক্ত", "Dubbed"), color = StudioSuccess)
+                            IconButton(
+                                onClick = {
+                                    lines = lines.map {
+                                        if (it.id == line.id) it.copy(voiceAudioPath = null) else it
+                                    }
+                                    onShowMessage("ডাবিং মুছে ফেলা হয়েছে।")
+                                },
+                                modifier = Modifier.testTag("clear_dub_line_$idx")
+                            ) {
+                                Icon(Icons.Rounded.Delete, contentDescription = "ডাবিং মুছুন", tint = StudioError)
+                            }
+                        }
+                    }
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Rounded.RecordVoiceOver, contentDescription = null, tint = StudioViolet, modifier = Modifier.size(16.dp))
+                        Text(tr("ভয়েস ইফেক্ট:", "Voice Effect:"), style = MaterialTheme.typography.labelSmall, color = StudioViolet)
+                    }
+                    Row(
+                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        VoiceEffect.entries.forEach { fx ->
+                            FilterChip(
+                                selected = line.voiceEffect == fx,
+                                onClick = {
+                                    lines = lines.map { if (it.id == line.id) it.copy(voiceEffect = fx) else it }
+                                },
+                                label = { Text(fx.localizedLabel(lang), maxLines = 1) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = StudioViolet.copy(alpha = 0.24f),
+                                    selectedLabelColor = Color.White
+                                )
+                            )
+                        }
                     }
                 }
             }

@@ -11,6 +11,7 @@ import android.util.Log
 import com.example.data.model.BgMusicPreset
 import com.example.data.model.SfxPreset
 import com.example.data.model.StudioProject
+import com.example.data.model.VoiceEffect
 import java.io.File
 import java.io.FileInputStream
 import java.nio.ByteBuffer
@@ -86,23 +87,65 @@ object AudioMixer {
                     val destStart = ((clip.startSec.coerceAtLeast(0f) + introOffsetSec) * SAMPLE_RATE).toInt()
                     val gain = (clip.volume * project.voiceVolume).coerceIn(0f, 1.8f)
                     if (copyLen > 0 && destStart < totalSamples && gain > 0.001f) {
-                        mixInto(dialogueMix, samples, srcOffset, destStart, copyLen, gain)
-                        markSpeechRegion(duckEnvelope, destStart, min(totalSamples, destStart + copyLen))
+                        val scene = project.scenes.firstOrNull { it.id == clip.sceneId }
+                        val sceneEffect = scene?.voiceEffect ?: VoiceEffect.NONE
+                        val cleanup = scene?.voiceCleanupEnabled ?: false
+                        val sliced = samples.copyOfRange(srcOffset, (srcOffset + copyLen).coerceAtMost(samples.size))
+                        val cleaned = if (cleanup) VoiceCleanupProcessor.process(sliced, SAMPLE_RATE) else sliced
+                        val pitched = VoicePitchSpeedProcessor.process(
+                            cleaned, SAMPLE_RATE,
+                            pitch = scene?.voicePitchOverride ?: 1.0f,
+                            speed = scene?.voiceSpeedOverride ?: 1.0f
+                        )
+                        val processed = if (sceneEffect != VoiceEffect.NONE) {
+                            VoiceEffectProcessor.process(pitched, SAMPLE_RATE, sceneEffect)
+                        } else pitched
+                        applyFadeInOut(processed, SAMPLE_RATE, scene?.voiceFadeInSec ?: 0f, scene?.voiceFadeOutSec ?: 0f)
+                        mixInto(dialogueMix, processed, 0, destStart, processed.size, gain)
+                        markSpeechRegion(
+                            duckEnvelope,
+                            destStart,
+                            min(totalSamples, destStart + processed.size),
+                            duckLevel = (scene?.bgmDuckingLevel ?: 0.28f).coerceIn(0.10f, 1.0f)
+                        )
                         anyDialogueSamples = true
                     }
                 }
             } else {
                 project.scenes.forEachIndexed { idx, scene ->
                     val path = scene.voiceAudioPath ?: return@forEachIndexed
-                    val samples = runCatching { loadResampled(path) }.getOrNull() ?: return@forEachIndexed
-                    if (samples.isEmpty()) return@forEachIndexed
-                    val destStart = (sceneStarts[idx] * SAMPLE_RATE).toInt()
-                    val maxSceneLen = (scene.durationSec * SAMPLE_RATE).toInt()
+                    val rawSamples = runCatching { loadResampled(path) }.getOrNull() ?: return@forEachIndexed
+                    if (rawSamples.isEmpty()) return@forEachIndexed
+                    val startSample = (scene.voiceTrimStartSec.coerceAtLeast(0f) * SAMPLE_RATE).toInt().coerceIn(0, rawSamples.lastIndex)
+                    val endSample = if (scene.voiceTrimEndSec > scene.voiceTrimStartSec + 0.1f) {
+                        (scene.voiceTrimEndSec * SAMPLE_RATE).toInt().coerceIn(startSample + 1, rawSamples.size)
+                    } else rawSamples.size
+                    val trimmed = rawSamples.copyOfRange(startSample, endSample)
+                    val cleaned = if (scene.voiceCleanupEnabled) VoiceCleanupProcessor.process(trimmed, SAMPLE_RATE) else trimmed
+                    val pitched = VoicePitchSpeedProcessor.process(
+                        cleaned, SAMPLE_RATE,
+                        pitch = scene.voicePitchOverride,
+                        speed = scene.voiceSpeedOverride
+                    )
+                    val effected = if (scene.voiceEffect != VoiceEffect.NONE) {
+                        VoiceEffectProcessor.process(pitched, SAMPLE_RATE, scene.voiceEffect)
+                    } else pitched
+                    val samples = applyVoiceSpace(effected, scene.voiceSpace)
+                    applyFadeInOut(samples, SAMPLE_RATE, scene.voiceFadeInSec, scene.voiceFadeOutSec)
+                    val pauseBeforeSamples = (scene.pauseBeforeSec.coerceIn(0f, 2f) * SAMPLE_RATE).toInt()
+                    val pauseAfterSamples = (scene.pauseAfterSec.coerceIn(0f, 2f) * SAMPLE_RATE).toInt()
+                    val destStart = (sceneStarts[idx] * SAMPLE_RATE).toInt() + pauseBeforeSamples
+                    val maxSceneLen = ((scene.durationSec * SAMPLE_RATE).toInt() - pauseBeforeSamples - pauseAfterSamples).coerceAtLeast(0)
                     val copyLen = min(samples.size, maxSceneLen)
                     val gain = project.voiceVolume.coerceIn(0f, 1.8f)
                     if (copyLen > 0 && destStart < totalSamples && gain > 0.001f) {
                         mixInto(dialogueMix, samples, 0, destStart, copyLen, gain)
-                        markSpeechRegion(duckEnvelope, destStart, min(totalSamples, destStart + copyLen))
+                        markSpeechRegion(
+                            duckEnvelope,
+                            destStart,
+                            min(totalSamples, destStart + copyLen),
+                            duckLevel = scene.bgmDuckingLevel.coerceIn(0.10f, 1.0f)
+                        )
                         anyDialogueSamples = true
                     }
                 }
@@ -179,47 +222,76 @@ object AudioMixer {
             }
         }
 
-        // 3. SFX & AMBIENCE LAYER (loops ambient tracks across scene with dialogue auto-ducking)
+        // 3. SFX & AMBIENCE LAYER (built-in presets + imported custom MP3/WAV/M4A with auto-ducking)
         project.scenes.forEachIndexed { idx, scene ->
-            if (scene.sfxPreset == SfxPreset.NONE) return@forEachIndexed
-            val sfxPath = runCatching { audioHelper.getOrCreateSfxWav(scene.sfxPreset).absolutePath }.getOrNull()
-                ?: return@forEachIndexed
-            val samples = runCatching { loadResampled(sfxPath) }.getOrNull() ?: return@forEachIndexed
-            if (samples.isEmpty()) return@forEachIndexed
-            val sfxGain = (scene.sfxVolume.coerceIn(0f, 1f) * 0.72f).coerceIn(0f, 1f)
-            if (sfxGain <= 0.001f) return@forEachIndexed
-            val destStart = (sceneStarts[idx] * SAMPLE_RATE).toInt().coerceIn(0, totalSamples)
-            val sceneLen = (scene.durationSec.coerceAtLeast(0.5) * SAMPLE_RATE).toInt()
-            if (scene.sfxPreset.isLoopingAmbience) {
-                val destEnd = (destStart + sceneLen).coerceAtMost(totalSamples)
-                val fadeLen = (0.35f * SAMPLE_RATE).toInt().coerceAtLeast(1)
-                var srcIdx = 0
-                for (i in destStart until destEnd) {
-                    val local = i - destStart
-                    val rem = destEnd - i
-                    var fade = 1f
-                    if (local < fadeLen) fade *= local.toFloat() / fadeLen.toFloat()
-                    if (rem < fadeLen) fade *= rem.toFloat() / fadeLen.toFloat()
-                    musicAndSfxMix[i] += samples[srcIdx] * sfxGain * fade * duckEnvelope[i]
-                    srcIdx++
-                    if (srcIdx >= samples.size) srcIdx = 0
+            val customPath = scene.customSfxPath?.takeIf { it.isNotBlank() && File(it).exists() }
+            val sfxPath = customPath ?: if (scene.sfxPreset != SfxPreset.NONE) {
+                runCatching { audioHelper.getOrCreateSfxWav(scene.sfxPreset).absolutePath }.getOrNull()
+            } else null
+            if (sfxPath != null) {
+                val samples = runCatching { loadResampled(sfxPath) }.getOrNull()
+                val sfxGain = (scene.sfxVolume.coerceIn(0f, 1f) * 0.72f).coerceIn(0f, 1f)
+                if (samples != null && samples.isNotEmpty() && sfxGain > 0.001f) {
+                    val destStart = (sceneStarts[idx] * SAMPLE_RATE).toInt().coerceIn(0, totalSamples)
+                    val sceneLen = (scene.durationSec.coerceAtLeast(0.5) * SAMPLE_RATE).toInt()
+                    val shouldLoop = customPath != null || scene.sfxPreset.isLoopingAmbience
+                    if (shouldLoop) {
+                        val destEnd = (destStart + sceneLen).coerceAtMost(totalSamples)
+                        val fadeLen = (0.35f * SAMPLE_RATE).toInt().coerceAtLeast(1)
+                        var srcIdx = 0
+                        for (i in destStart until destEnd) {
+                            val local = i - destStart
+                            val rem = destEnd - i
+                            var fade = 1f
+                            if (local < fadeLen) fade *= local.toFloat() / fadeLen.toFloat()
+                            if (rem < fadeLen) fade *= rem.toFloat() / fadeLen.toFloat()
+                            musicAndSfxMix[i] += samples[srcIdx] * sfxGain * fade * duckEnvelope[i]
+                            srcIdx++
+                            if (srcIdx >= samples.size) srcIdx = 0
+                        }
+                    } else {
+                        val offsetStart = ((sceneStarts[idx] + 0.08) * SAMPLE_RATE).toInt().coerceIn(0, totalSamples)
+                        val copyLen = min(samples.size, totalSamples - offsetStart)
+                        for (k in 0 until copyLen) {
+                            val i = offsetStart + k
+                            musicAndSfxMix[i] += samples[k] * sfxGain * (0.65f + 0.35f * duckEnvelope[i])
+                        }
+                    }
                 }
-            } else {
-                val offsetStart = ((sceneStarts[idx] + 0.08) * SAMPLE_RATE).toInt().coerceIn(0, totalSamples)
-                val copyLen = min(samples.size, totalSamples - offsetStart)
+            }
+            // 3b. Timed SFX Cues at exact second offsets inside the scene (runs even if sfxPreset is NONE)
+            scene.timedSfxCues.forEach { cue ->
+                if (cue.sfxPreset == SfxPreset.NONE) return@forEach
+                val cuePath = runCatching { audioHelper.getOrCreateSfxWav(cue.sfxPreset).absolutePath }.getOrNull() ?: return@forEach
+                val cueSamples = runCatching { loadResampled(cuePath) }.getOrNull() ?: return@forEach
+                if (cueSamples.isEmpty()) return@forEach
+                val cueStart = ((sceneStarts[idx] + cue.atSec.toDouble().coerceAtLeast(0.0)) * SAMPLE_RATE).toInt().coerceIn(0, totalSamples)
+                val maxCueLen = min(cueSamples.size, (3.2 * SAMPLE_RATE).toInt())
+                val copyLen = min(maxCueLen, totalSamples - cueStart)
+                val cueGain = cue.volume.coerceIn(0f, 1f) * 0.85f
                 for (k in 0 until copyLen) {
-                    val i = offsetStart + k
-                    musicAndSfxMix[i] += samples[k] * sfxGain * (0.65f + 0.35f * duckEnvelope[i])
+                    val i = cueStart + k
+                    musicAndSfxMix[i] += cueSamples[k] * cueGain * (0.7f + 0.3f * duckEnvelope[i])
                 }
             }
         }
 
         audioHelper.release()
 
-        // Final soft-limited master mix
+        val masterCfg = com.example.data.local.AudioMasterStore.load(context)
+        val masterGain = if (masterCfg.boostEnabled) 1.28 else 1.0
+        val endFadeSamples = (masterCfg.endFadeOutSec * SAMPLE_RATE).roundToInt().coerceIn(0, totalSamples / 2)
+
+        // Final soft-limited master mix with optional boost & smooth end fade-out
         val out = ShortArray(totalSamples)
         for (i in 0 until totalSamples) {
-            val mixed = (dialogueMix[i] + musicAndSfxMix[i]).toDouble()
+            var mixed = (dialogueMix[i] + musicAndSfxMix[i]).toDouble() * masterGain
+            if (endFadeSamples > 0) {
+                val rem = totalSamples - 1 - i
+                if (rem < endFadeSamples) {
+                    mixed *= rem.toDouble() / endFadeSamples.toDouble()
+                }
+            }
             val limited = if (mixed > 0.9 || mixed < -0.9) tanh(mixed) else mixed
             out[i] = (limited.coerceIn(-1.0, 1.0) * 32767.0).roundToInt().toShort()
         }
@@ -240,8 +312,27 @@ object AudioMixer {
                 (project.bgMusicPreset != BgMusicPreset.NONE &&
                     (project.bgMusicPreset != BgMusicPreset.CUSTOM || !project.bgMusicCustomUri.isNullOrBlank()))
             )
-        val hasSfx = project.scenes.any { it.sfxPreset != SfxPreset.NONE }
+        val hasSfx = project.scenes.any {
+            it.sfxPreset != SfxPreset.NONE || !it.customSfxPath.isNullOrBlank() || it.timedSfxCues.isNotEmpty()
+        }
         return hasDialogue || hasMusic || hasSfx
+    }
+
+    internal fun applyFadeInOut(samples: FloatArray, sampleRate: Int, fadeInSec: Float, fadeOutSec: Float) {
+        if (samples.isEmpty()) return
+        val fadeInN = (fadeInSec.coerceAtLeast(0f) * sampleRate).toInt().coerceAtMost(samples.size / 2)
+        val fadeOutN = (fadeOutSec.coerceAtLeast(0f) * sampleRate).toInt().coerceAtMost(samples.size / 2)
+        if (fadeInN > 1) {
+            for (i in 0 until fadeInN) {
+                samples[i] *= i.toFloat() / fadeInN.toFloat()
+            }
+        }
+        if (fadeOutN > 1) {
+            for (i in 0 until fadeOutN) {
+                val idx = samples.size - 1 - i
+                samples[idx] *= i.toFloat() / fadeOutN.toFloat()
+            }
+        }
     }
 
     /**
@@ -392,7 +483,7 @@ object AudioMixer {
         }
     }
 
-    private fun decodeToMonoFloat(context: Context, pathOrUri: String): FloatArray {
+    internal fun decodeToMonoFloat(context: Context, pathOrUri: String): FloatArray {
         // Fast path for plain PCM WAV files
         val wavAttempt = runCatching { decodeWavFast(context, pathOrUri) }.getOrNull()
         if (wavAttempt != null && wavAttempt.isNotEmpty()) return wavAttempt
@@ -581,6 +672,51 @@ object AudioMixer {
             val next = (idx + 1).coerceAtMost(last)
             val frac = (pos - idx).toFloat()
             out[i] = input[idx] * (1f - frac) + input[next] * frac
+        }
+        return out
+    }
+
+    private fun applyVoiceSpace(input: FloatArray, space: com.example.data.model.VoiceSpacePreset): FloatArray {
+        if (input.isEmpty() || space == com.example.data.model.VoiceSpacePreset.NONE) return input
+        val out = input.copyOf()
+        when (space) {
+            com.example.data.model.VoiceSpacePreset.NONE -> Unit
+            com.example.data.model.VoiceSpacePreset.ROOM -> {
+                val delay = (SAMPLE_RATE * 0.065).toInt()
+                val decay = 0.26f
+                for (i in delay until out.size) {
+                    out[i] = (out[i] + out[i - delay] * decay).coerceIn(-1f, 1f)
+                }
+            }
+            com.example.data.model.VoiceSpacePreset.HALL_ECHO -> {
+                val delay = (SAMPLE_RATE * 0.19).toInt()
+                val decay = 0.42f
+                for (i in delay until out.size) {
+                    out[i] = (out[i] + out[i - delay] * decay).coerceIn(-1f, 1f)
+                }
+            }
+            com.example.data.model.VoiceSpacePreset.OLD_RADIO -> {
+                // High-pass + warm midrange saturation for vintage radio timbre
+                var prev = 0f
+                var lp = 0f
+                for (i in out.indices) {
+                    val hp = out[i] - prev * 0.88f
+                    prev = out[i]
+                    lp += (hp - lp) * 0.24f
+                    out[i] = kotlin.math.tanh((lp * 1.9f).toDouble()).toFloat().coerceIn(-1f, 1f)
+                }
+            }
+            com.example.data.model.VoiceSpacePreset.PHONE_CALL -> {
+                // Tight narrow band-pass filter simulating handset speaker
+                var prev = 0f
+                var lp = 0f
+                for (i in out.indices) {
+                    val hp = out[i] - prev * 0.92f
+                    prev = out[i]
+                    lp += (hp - lp) * 0.30f
+                    out[i] = (lp * 1.45f).coerceIn(-1f, 1f)
+                }
+            }
         }
         return out
     }

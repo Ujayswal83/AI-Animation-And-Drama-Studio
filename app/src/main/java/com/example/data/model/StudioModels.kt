@@ -55,6 +55,7 @@ enum class BackgroundCategory(val id: String, val labelBn: String, val labelEn: 
     HOMES_LIVING("homes_living", "বাড়িঘর", "Homes"),
     ROADS_CITY("roads_city", "রাস্তা ও শহর", "Roads & City"),
     EDUCATION("education", "স্কুল-কলেজ", "School & College"),
+    FESTIVAL_SEASON("festival_season", "উৎসব ও ঋতু", "Festivals & Seasons"),
     STUDIO_FANTASY("studio_fantasy", "অন্যান্য", "Other")
 }
 
@@ -68,6 +69,10 @@ enum class BackgroundTheme(
 ) {
     KUREGHOR("kureghor", "কুঁড়েঘর", 0xFF2B6CB0, 0xFFFBD38D, 0xFF3F6212, BackgroundCategory.HOMES_LIVING),
     GREEN_FIELD("green_field", "সবুজ মাঠ", 0xFF0EA5E9, 0xFFBAE6FD, 0xFF2E7D32, BackgroundCategory.NATURE_VILLAGE),
+    POHELA_BOISHAKH("pohela_boishakh", "পহেলা বৈশাখ", 0xFFB91C1C, 0xFFFDE047, 0xFF4A2511, BackgroundCategory.FESTIVAL_SEASON),
+    EID_FESTIVAL("eid_festival", "ঈদ উৎসব", 0xFF062C43, 0xFF0D6E6E, 0xFF132A13, BackgroundCategory.FESTIVAL_SEASON),
+    MONSOON_RAIN("monsoon_rain", "বর্ষাকাল", 0xFF1E293B, 0xFF475569, 0xFF1E3A2F, BackgroundCategory.FESTIVAL_SEASON),
+    WINTER_MORNING("winter_morning", "শীতের সকাল", 0xFF94A3B8, 0xFFFEF3C7, 0xFF4D6B3C, BackgroundCategory.FESTIVAL_SEASON),
     VILLAGE_HOMESTEAD("village_homestead", "গ্রামবাংলার বাড়ি", 0xFF3A7CA5, 0xFFF4D58D, 0xFF2D5A27, BackgroundCategory.HOMES_LIVING),
     PADDY_FIELD("paddy_field", "সবুজ ধানের ক্ষেত", 0xFF1D74A8, 0xFF9DE0AD, 0xFF2D6A2E, BackgroundCategory.NATURE_VILLAGE),
     VILLAGE_ROAD("village_road", "মেঠোপথ ও প্রকৃতি", 0xFF2E86AB, 0xFFF6C28B, 0xFF4A6B3B, BackgroundCategory.NATURE_VILLAGE),
@@ -141,12 +146,40 @@ enum class StoryboardPacing(val id: String, val labelBn: String, val descBn: Str
 enum class TransitionType(val id: String, val labelBn: String) {
     FADE("fade", "ফেড"),
     SLIDE_LEFT("slide_left", "স্লাইড"),
+    SLIDE_UP("slide_up", "উপর স্লাইড"),
     ZOOM("zoom", "জুম"),
-    WIPE("wipe", "ওয়াইপ");
+    ZOOM_FADE("zoom_fade", "জুম ফেড"),
+    WIPE("wipe", "ওয়াইপ"),
+    FADE_BLACK("fade_black", "ব্ল্যাক ফেড");
 
     companion object {
         fun fromId(id: String): TransitionType =
             entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: FADE
+    }
+}
+
+enum class TimeOfDay(val id: String, val labelBn: String, val labelEn: String) {
+    AUTO("auto", "স্বাভাবিক", "Auto"),
+    DAWN("dawn", "ভোর", "Dawn"),
+    NOON("noon", "দুপুর", "Noon"),
+    GOLDEN_HOUR("golden_hour", "গোধূলি", "Golden Hour"),
+    EVENING("evening", "সন্ধ্যা", "Evening"),
+    MIDNIGHT("midnight", "গভীর রাত", "Midnight");
+
+    companion object {
+        fun fromId(id: String?): TimeOfDay =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: AUTO
+    }
+}
+
+enum class SubtitlePosition(val id: String, val labelBn: String, val labelEn: String) {
+    BOTTOM("bottom", "নিচে", "Bottom"),
+    MIDDLE("middle", "মাঝে", "Middle"),
+    TOP("top", "উপরে", "Top");
+
+    companion object {
+        fun fromId(id: String?): SubtitlePosition =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: BOTTOM
     }
 }
 
@@ -167,9 +200,14 @@ enum class CharacterShape(val id: String, val labelBn: String) {
 enum class CharacterAction(val id: String, val labelBn: String) {
     IDLE("idle", "দাঁড়িয়ে"),
     WALK("walk", "হাঁটা"),
+    RUN("run", "দৌড়ানো"),
     WAVE("wave", "হাত নাড়া"),
     TALK("talk", "কথা বলা"),
-    JUMP("jump", "লাফ");
+    SIT_TALK("sit_talk", "বসে কথা"),
+    JUMP("jump", "লাফ"),
+    CRY("cry", "কান্না"),
+    ANGRY_GESTURE("angry_gesture", "রাগান্বিত"),
+    SURPRISED("surprised", "চমকে যাওয়া");
 
     companion object {
         fun fromId(id: String): CharacterAction =
@@ -222,6 +260,10 @@ enum class AccessoryStyle(val id: String, val labelBn: String) {
 
 enum class BgMusicPreset(val id: String, val labelBn: String) {
     NONE("none", "নেই"),
+    FLUTE_BANSURI("flute_bansuri", "বাঁশি (দেশীয়)"),
+    DOTARA("dotara", "দোতারা (লোকসুর)"),
+    EKTARA("ektara", "একতারা (বাউল)"),
+    TABLA_FOLK("tabla_folk", "তবলা ও লোকসুর"),
     CALM("calm", "শান্ত সুর"),
     UPBEAT("upbeat", "উৎফুল্ল সুর"),
     DRAMATIC("dramatic", "নাটকীয় সুর"),
@@ -234,10 +276,176 @@ enum class BgMusicPreset(val id: String, val labelBn: String) {
     }
 }
 
+enum class VoiceEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "স্বাভাবিক", "Natural"),
+    CHILD("child", "শিশু কণ্ঠ", "Child"),
+    ELDER_GRANDPARENT("elder_grandparent", "দাদা/দাদি", "Elder"),
+    ROBOT("robot", "রোবট", "Robot"),
+    GHOST_HORROR("ghost_horror", "ভৌতিক / ভূত", "Ghost"),
+    RADIO_HOST("radio_host", "রেডিও ঘোষক", "Radio Host"),
+    ROOM_ECHO("room_echo", "রুম ইকো", "Room Echo"),
+    OPEN_FIELD("open_field", "খোলা মাঠ", "Open Field"),
+    PHONE_CALL("phone_call", "টেলিফোন", "Phone"),
+    STAGE_MIC("stage_mic", "মাইক্রোফোন", "Stage Mic"),
+    WARM_ELDER("warm_elder", "উষ্ণ প্রবীণ", "Warm Elder");
+
+    companion object {
+        fun fromId(id: String?): VoiceEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class ReactionSticker(val id: String, val labelBn: String, val labelEn: String, val emoji: String) {
+    NONE("none", "নেই", "None", ""),
+    LAUGH("laugh", "হাসি", "Laugh", "😂"),
+    HEART("heart", "ভালোবাসা", "Love", "❤️"),
+    ANGRY("angry", "রাগ", "Angry", "💢"),
+    SAD_TEAR("sad_tear", "কান্না", "Sad", "💧"),
+    QUESTION("question", "প্রশ্ন (?)", "Question", "❓"),
+    EXCLAMATION("exclamation", "চমক (!)", "Shock", "❗"),
+    SPARKLE_IDEA("sparkle_idea", "আইডিয়া", "Idea", "💡");
+
+    companion object {
+        fun fromId(id: String?): ReactionSticker =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class FrameOverlay(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "স্বাভাবিক", "None"),
+    VIGNETTE("vignette", "ভিনিয়েট", "Vignette"),
+    VINTAGE_FLASHBACK("vintage_flashback", "ভিনটেজ ফ্ল্যাশব্যাক", "Flashback"),
+    FILM_GRAIN("film_grain", "ফিল্ম গ্রেইন", "Film Grain"),
+    SOFT_BORDER("soft_border", "সিনেমা বর্ডার", "Gold Border");
+
+    companion object {
+        fun fromId(id: String?): FrameOverlay =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class MoodPreset(val id: String, val labelBn: String, val labelEn: String) {
+    COMEDY("comedy", "হাসির কমেডি", "Comedy"),
+    SAD_DRAMA("sad_drama", "দুঃখের নাটক", "Sad Drama"),
+    HORROR_NIGHT("horror_night", "ভৌতিক রাত", "Horror Night"),
+    THRILLER("thriller", "থ্রিলার সাসপেন্স", "Thriller");
+
+    companion object {
+        fun fromId(id: String?): MoodPreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: COMEDY
+    }
+}
+
+enum class FacialHairStyle(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    MUSTACHE("mustache", "কালো গোঁফ", "Mustache"),
+    FULL_BEARD("full_beard", "কালো দাড়ি", "Full Beard"),
+    WHITE_MUSTACHE("white_mustache", "পাকা গোঁফ", "Gray Mustache"),
+    WHITE_BEARD("white_beard", "পাকা দাড়ি", "Gray Beard");
+
+    companion object {
+        fun fromId(id: String?): FacialHairStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class HeldProp(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    TEA_CUP("tea_cup", "চায়ের কাপ", "Tea Cup"),
+    MOBILE_PHONE("mobile_phone", "মোবাইল ফোন", "Phone"),
+    BOOK("book", "বই", "Book"),
+    UMBRELLA("umbrella", "ছাতা", "Umbrella"),
+    WALKING_STICK("walking_stick", "লাঠি", "Walking Stick");
+
+    companion object {
+        fun fromId(id: String?): HeldProp =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class CharacterEntryStyle(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "স্থির", "None"),
+    SLIDE_LEFT("slide_left", "বাম থেকে প্রবেশ", "Enter Left"),
+    SLIDE_RIGHT("slide_right", "ডান থেকে প্রবেশ", "Enter Right"),
+    ZOOM_POP("zoom_pop", "জুম পপ-ইন", "Zoom Pop"),
+    WALK_OUT_RIGHT("walk_out_right", "ডানে প্রস্থান", "Exit Right");
+
+    companion object {
+        fun fromId(id: String?): CharacterEntryStyle =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class AgeLookPreset(val id: String, val labelBn: String, val labelEn: String) {
+    CHILD("child", "শিশু", "Child"),
+    YOUNG("young", "তরুণ", "Young"),
+    MIDDLE_AGED("middle_aged", "মধ্যবয়সী", "Middle-Aged"),
+    ELDER("elder", "প্রবীণ", "Elder");
+
+    companion object {
+        fun fromId(id: String?): AgeLookPreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: YOUNG
+    }
+}
+
+enum class TraditionalDetail(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    GHOMTA_DUPATTA("ghomta_dupatta", "ওড়না / ঘোমটা", "Dupatta / Ghomta"),
+    TOPI_CAP("topi_cap", "টুপি", "Topi Cap"),
+    GAMCHA_SCARF("gamcha_scarf", "গামছা / মাফলার", "Gamcha / Scarf"),
+    PANJABI_COLLAR("panjabi_collar", "পাঞ্জাবি কলার", "Panjabi Collar"),
+    SAREE_BORDER("saree_border", "শাড়ির পাড়", "Saree Border");
+
+    companion object {
+        fun fromId(id: String?): TraditionalDetail =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class BackgroundLifeEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "স্থির", "Static"),
+    FLYING_BIRDS("flying_birds", "উড়ন্ত পাখি", "Flying Birds"),
+    MOVING_RICKSHAW("moving_rickshaw", "চলমান রিকশা", "Moving Rickshaw"),
+    SAILING_BOAT("sailing_boat", "নদীতে নৌকা", "Sailing Boat"),
+    SWAYING_TREES("swaying_trees", "দোলানো গাছপালা", "Swaying Trees");
+
+    companion object {
+        fun fromId(id: String?): BackgroundLifeEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class ActionOverlayEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    SPEED_LINES("speed_lines", "স্পিড লাইন", "Speed Lines"),
+    SCREEN_FLASH("screen_flash", "স্ক্রিন ফ্ল্যাশ", "Screen Flash"),
+    SHOCK_BURST("shock_burst", "চমক বিস্ফোরণ", "Shock Burst");
+
+    companion object {
+        fun fromId(id: String?): ActionOverlayEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+enum class VoiceSpacePreset(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "স্বাভাবিক", "Normal"),
+    ROOM("room", "ঘরের ভেতর", "Room"),
+    HALL_ECHO("hall_echo", "হল / ইকো", "Hall Echo"),
+    OLD_RADIO("old_radio", "পুরোনো রেডিও", "Old Radio"),
+    PHONE_CALL("phone_call", "ফোনের ওপার", "Phone Call");
+
+    companion object {
+        fun fromId(id: String?): VoiceSpacePreset =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
 enum class WeatherEffect(val id: String, val labelBn: String) {
     NONE("none", "পরিষ্কার"),
     RAIN("rain", "বৃষ্টি"),
     FIREFLIES("fireflies", "জোনাকি"),
+    FLYING_LEAVES("flying_leaves", "উড়ন্ত পাতা"),
+    BUTTERFLIES("butterflies", "প্রজাপতি"),
     SNOW("snow", "তুষার"),
     MIST("mist", "কুয়াশা"),
     CONFETTI("confetti", "উৎসব");
@@ -252,13 +460,36 @@ enum class SubtitleStyle(val id: String, val labelBn: String) {
     CLASSIC_PILL("classic", "ক্লাসিক"),
     CINEMA_GLOW("cinema_glow", "সিনেমা গ্লো"),
     KARAOKE_POP("karaoke_pop", "কারাওকে পপ"),
-    DRAMA_CARD("drama_card", "ড্রামা কার্ড");
+    DRAMA_CARD("drama_card", "ড্রামা কার্ড"),
+    TYPEWRITER("typewriter", "টাইপরাইটার"),
+    BOUNCE_POP("bounce_pop", "বাউন্স পপ"),
+    BREAKING_NEWS("breaking_news", "ব্রেকিং নিউজ");
 
     companion object {
         fun fromId(id: String): SubtitleStyle =
             entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: CLASSIC_PILL
     }
 }
+
+enum class ImpactEffect(val id: String, val labelBn: String, val labelEn: String) {
+    NONE("none", "নেই", "None"),
+    CAMERA_SHAKE("camera_shake", "ক্যামেরা শেক", "Camera Shake"),
+    LIGHTNING_FLASH("lightning_flash", "বজ্রপাত ফ্ল্যাশ", "Lightning"),
+    SPEED_LINES("speed_lines", "স্পিড লাইন", "Speed Lines"),
+    DRAMATIC_ZOOM("dramatic_zoom", "ড্রামাটিক জুম", "Impact Zoom");
+
+    companion object {
+        fun fromId(id: String?): ImpactEffect =
+            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: NONE
+    }
+}
+
+data class TimedSfxCue(
+    val id: String = UUID.randomUUID().toString(),
+    val atSec: Float = 1.5f,
+    val sfxPreset: SfxPreset = SfxPreset.DOOR_KNOCK,
+    val volume: Float = 0.75f
+)
 
 enum class SfxCategory(val id: String, val labelBn: String, val labelEn: String) {
     ALL("all", "সব", "All"),
@@ -337,7 +568,10 @@ enum class PropType(val id: String, val labelBn: String) {
     BOOK("book", "বই/ডায়েরি"),
     LAMP_POST("lamp_post", "ল্যাম্পপোস্ট"),
     TREE("tree", "গাছ"),
-    MICROPHONE("microphone", "মাইক");
+    MICROPHONE("microphone", "মাইক"),
+    RICKSHAW("rickshaw", "রিকশা"),
+    BOAT("boat", "নৌকা"),
+    WALL_CLOCK("wall_clock", "দেয়াল ঘড়ি");
 
     companion object {
         fun fromId(id: String): PropType =
@@ -354,8 +588,10 @@ enum class ExportQuality(val id: String, val labelBn: String, val shortSidePx: I
 enum class CinemaFilter(val id: String, val labelBn: String) {
     NORMAL("normal", "স্বাভাবিক"),
     WARM_DRAMA("warm_drama", "উষ্ণ নাটক"),
-    NOIR_BW("noir_bw", "নয়ার B&W"),
+    GOLDEN_AFTERNOON("golden_afternoon", "সোনালি বিকেল"),
     GOLDEN_HOUR("golden_hour", "সোনালি আলো"),
+    COOL_MOONLIGHT("cool_moonlight", "জ্যোৎস্না রাত"),
+    NOIR_BW("noir_bw", "নয়ার B&W"),
     CYBER_NEON("cyber_neon", "সাইবার নিয়ন"),
     VINTAGE_SEPIA("vintage_sepia", "পুরোনো স্মৃতি");
 
@@ -388,7 +624,18 @@ data class SceneCharacter(
     val skinToneHex: String = "#FDE68A",
     val accessory: AccessoryStyle = AccessoryStyle.NONE,
     val rig: CharacterRigConfig = CharacterRigConfig(),
-    val costume: CustomCostumeConfig = CustomCostumeConfig()
+    val costume: CustomCostumeConfig = CustomCostumeConfig(),
+    val endX: Float? = null,
+    val endY: Float? = null,
+    val facingLeft: Boolean = false,
+    val zOrder: Int = 0,
+    val facialHair: FacialHairStyle = FacialHairStyle.NONE,
+    val noseRingEnabled: Boolean = false,
+    val heldProp: HeldProp = HeldProp.NONE,
+    val entryStyle: CharacterEntryStyle = CharacterEntryStyle.NONE,
+    val ageWrinkles: Boolean = false,
+    val traditionalDetail: TraditionalDetail = TraditionalDetail.NONE,
+    val bindiEnabled: Boolean = false
 )
 
 data class SceneSpec(
@@ -414,9 +661,49 @@ data class SceneSpec(
     val weatherEffect: WeatherEffect = WeatherEffect.NONE,
     val sfxPreset: SfxPreset = SfxPreset.NONE,
     val sfxVolume: Float = 0.55f,
+    val customSfxPath: String? = null,
+    val customSfxName: String = "",
     val voicePreset: VoicePreset = VoicePreset.NATURAL,
+    val voiceEffect: VoiceEffect = VoiceEffect.NONE,
     val subtitleStyle: SubtitleStyle = SubtitleStyle.CLASSIC_PILL,
+    val showSpeechBubble: Boolean = false,
     val prop: PropType = PropType.NONE,
+    val propX: Float = 0.78f,
+    val propY: Float = 0.70f,
+    val propScale: Float = 1.0f,
+    val autoSpeakerFocus: Boolean = false,
+    val impactEffect: ImpactEffect = ImpactEffect.NONE,
+    val voiceCleanupEnabled: Boolean = false,
+    val voiceTrimStartSec: Float = 0f,
+    val voiceTrimEndSec: Float = 0f,
+    val voiceFadeInSec: Float = 0f,
+    val voiceFadeOutSec: Float = 0f,
+    val subtitleColorHex: String = "#FFFFFF",
+    val subtitlePosition: SubtitlePosition = SubtitlePosition.BOTTOM,
+    val subtitleBgOpacity: Float = 0.80f,
+    val timeOfDay: TimeOfDay = TimeOfDay.AUTO,
+    val locationBanner: String = "",
+    val voicePitchOverride: Float = 1.0f,
+    val voiceSpeedOverride: Float = 1.0f,
+    val bgmDuckingLevel: Float = 0.28f,
+    val reactionSticker: ReactionSticker = ReactionSticker.NONE,
+    val bgBlurLevel: Float = 0f,
+    val splitScreenPhoneMode: Boolean = false,
+    val frameOverlay: FrameOverlay = FrameOverlay.NONE,
+    val subtitleOutlineEnabled: Boolean = true,
+    val timeJumpCardText: String = "",
+    val breakingTickerText: String = "",
+    val autoMicroMotion: Boolean = true,
+    val floatingCalloutText: String = "",
+    val pauseBeforeSec: Float = 0f,
+    val pauseAfterSec: Float = 0f,
+    val backgroundLife: BackgroundLifeEffect = BackgroundLifeEffect.NONE,
+    val thoughtBubbleText: String = "",
+    val actionOverlay: ActionOverlayEffect = ActionOverlayEffect.NONE,
+    val voiceSpace: VoiceSpacePreset = VoiceSpacePreset.NONE,
+    val hookBadgeText: String = "",
+    val hookCountdownEnabled: Boolean = false,
+    val timedSfxCues: List<TimedSfxCue> = emptyList(),
     val characters: List<SceneCharacter> = emptyList()
 )
 
@@ -647,9 +934,62 @@ object StudioJsonCodec {
                 put("weatherEffect", scene.weatherEffect.id)
                 put("sfxPreset", scene.sfxPreset.id)
                 put("sfxVolume", scene.sfxVolume.toDouble().coerceIn(0.0, 1.0))
+                if (scene.customSfxPath != null) put("customSfxPath", scene.customSfxPath)
+                if (scene.customSfxName.isNotBlank()) put("customSfxName", scene.customSfxName)
                 put("voicePreset", scene.voicePreset.id)
+                put("voiceEffect", scene.voiceEffect.id)
                 put("subtitleStyle", scene.subtitleStyle.id)
+                put("showSpeechBubble", scene.showSpeechBubble)
                 put("prop", scene.prop.id)
+                put("propX", scene.propX.toDouble().coerceIn(0.08, 0.92))
+                put("propY", scene.propY.toDouble().coerceIn(0.16, 0.88))
+                put("propScale", scene.propScale.toDouble().coerceIn(0.5, 1.8))
+                put("autoSpeakerFocus", scene.autoSpeakerFocus)
+                put("impactEffect", scene.impactEffect.id)
+                put("voiceCleanupEnabled", scene.voiceCleanupEnabled)
+                put("voiceTrimStartSec", scene.voiceTrimStartSec.toDouble().coerceAtLeast(0.0))
+                put("voiceTrimEndSec", scene.voiceTrimEndSec.toDouble().coerceAtLeast(0.0))
+                put("voiceFadeInSec", scene.voiceFadeInSec.toDouble().coerceAtLeast(0.0))
+                put("voiceFadeOutSec", scene.voiceFadeOutSec.toDouble().coerceAtLeast(0.0))
+                put("subtitleColorHex", safeHex(scene.subtitleColorHex, "#FFFFFF"))
+                put("subtitlePosition", scene.subtitlePosition.id)
+                put("subtitleBgOpacity", scene.subtitleBgOpacity.toDouble().coerceIn(0.0, 1.0))
+                put("timeOfDay", scene.timeOfDay.id)
+                if (scene.locationBanner.isNotBlank()) put("locationBanner", scene.locationBanner.trim().take(36))
+                put("voicePitchOverride", scene.voicePitchOverride.toDouble().coerceIn(0.65, 1.45))
+                put("voiceSpeedOverride", scene.voiceSpeedOverride.toDouble().coerceIn(0.65, 1.45))
+                put("bgmDuckingLevel", scene.bgmDuckingLevel.toDouble().coerceIn(0.10, 1.0))
+                put("reactionSticker", scene.reactionSticker.id)
+                put("bgBlurLevel", scene.bgBlurLevel.toDouble().coerceIn(0.0, 1.0))
+                put("splitScreenPhoneMode", scene.splitScreenPhoneMode)
+                put("frameOverlay", scene.frameOverlay.id)
+                put("subtitleOutlineEnabled", scene.subtitleOutlineEnabled)
+                if (scene.timeJumpCardText.isNotBlank()) put("timeJumpCardText", scene.timeJumpCardText.trim().take(36))
+                if (scene.breakingTickerText.isNotBlank()) put("breakingTickerText", scene.breakingTickerText.trim().take(90))
+                put("autoMicroMotion", scene.autoMicroMotion)
+                if (scene.floatingCalloutText.isNotBlank()) put("floatingCalloutText", scene.floatingCalloutText.trim().take(36))
+                put("pauseBeforeSec", scene.pauseBeforeSec.toDouble().coerceIn(0.0, 2.0))
+                put("pauseAfterSec", scene.pauseAfterSec.toDouble().coerceIn(0.0, 2.0))
+                put("backgroundLife", scene.backgroundLife.id)
+                if (scene.thoughtBubbleText.isNotBlank()) put("thoughtBubbleText", scene.thoughtBubbleText.trim().take(54))
+                put("actionOverlay", scene.actionOverlay.id)
+                put("voiceSpace", scene.voiceSpace.id)
+                if (scene.hookBadgeText.isNotBlank()) put("hookBadgeText", scene.hookBadgeText.trim().take(36))
+                put("hookCountdownEnabled", scene.hookCountdownEnabled)
+                if (scene.timedSfxCues.isNotEmpty()) {
+                    val cueArr = JSONArray()
+                    scene.timedSfxCues.forEach { cue ->
+                        cueArr.put(
+                            JSONObject().apply {
+                                put("id", cue.id)
+                                put("atSec", cue.atSec.toDouble().coerceIn(0.0, 20.0))
+                                put("sfxPreset", cue.sfxPreset.id)
+                                put("volume", cue.volume.toDouble().coerceIn(0.0, 1.0))
+                            }
+                        )
+                    }
+                    put("timedSfxCues", cueArr)
+                }
                 val charsArr = JSONArray()
                 scene.characters.forEach { ch ->
                     charsArr.put(
@@ -671,6 +1011,17 @@ object StudioJsonCodec {
                             put("accessory", ch.accessory.id)
                             put("rig", ch.rig.toJsonObject())
                             put("costume", ch.costume.toJsonObject())
+                            if (ch.endX != null) put("endX", ch.endX.toDouble().coerceIn(0.12, 0.88))
+                            if (ch.endY != null) put("endY", ch.endY.toDouble().coerceIn(0.35, 0.86))
+                            put("facingLeft", ch.facingLeft)
+                            put("zOrder", ch.zOrder)
+                            put("facialHair", ch.facialHair.id)
+                            put("noseRingEnabled", ch.noseRingEnabled)
+                            put("heldProp", ch.heldProp.id)
+                            put("entryStyle", ch.entryStyle.id)
+                            put("ageWrinkles", ch.ageWrinkles)
+                            put("traditionalDetail", ch.traditionalDetail.id)
+                            put("bindiEnabled", ch.bindiEnabled)
                         }
                     )
                 }
@@ -708,7 +1059,18 @@ object StudioJsonCodec {
                         skinToneHex = safeHex(co.optString("skinToneHex"), "#FDE68A"),
                         accessory = AccessoryStyle.fromId(co.optString("accessory", "none")),
                         rig = CharacterRigConfig.fromJsonObject(co.optJSONObject("rig")),
-                        costume = CustomCostumeConfig.fromJsonObject(co.optJSONObject("costume"))
+                        costume = CustomCostumeConfig.fromJsonObject(co.optJSONObject("costume")),
+                        endX = if (co.has("endX")) co.optDouble("endX").toFloat().coerceIn(0.12f, 0.88f) else null,
+                        endY = if (co.has("endY")) co.optDouble("endY").toFloat().coerceIn(0.35f, 0.86f) else null,
+                        facingLeft = co.optBoolean("facingLeft", false),
+                        zOrder = co.optInt("zOrder", c),
+                        facialHair = FacialHairStyle.fromId(co.optString("facialHair", "none")),
+                        noseRingEnabled = co.optBoolean("noseRingEnabled", false),
+                        heldProp = HeldProp.fromId(co.optString("heldProp", "none")),
+                        entryStyle = CharacterEntryStyle.fromId(co.optString("entryStyle", "none")),
+                        ageWrinkles = co.optBoolean("ageWrinkles", false),
+                        traditionalDetail = TraditionalDetail.fromId(co.optString("traditionalDetail", "none")),
+                        bindiEnabled = co.optBoolean("bindiEnabled", false)
                     )
                 )
             }
@@ -736,9 +1098,63 @@ object StudioJsonCodec {
                     weatherEffect = WeatherEffect.fromId(obj.optString("weatherEffect", "none")),
                     sfxPreset = SfxPreset.fromId(obj.optString("sfxPreset", "none")),
                     sfxVolume = obj.optDouble("sfxVolume", 0.55).toFloat().coerceIn(0f, 1f),
+                    customSfxPath = obj.optString("customSfxPath").takeIf { it.isNotBlank() },
+                    customSfxName = obj.optString("customSfxName", ""),
                     voicePreset = VoicePreset.fromId(obj.optString("voicePreset", "natural")),
+                    voiceEffect = VoiceEffect.fromId(obj.optString("voiceEffect", "none")),
                     subtitleStyle = SubtitleStyle.fromId(obj.optString("subtitleStyle", "classic")),
+                    showSpeechBubble = obj.optBoolean("showSpeechBubble", false),
                     prop = PropType.fromId(obj.optString("prop", "none")),
+                    propX = obj.optDouble("propX", 0.78).toFloat().coerceIn(0.08f, 0.92f),
+                    propY = obj.optDouble("propY", 0.70).toFloat().coerceIn(0.16f, 0.88f),
+                    propScale = obj.optDouble("propScale", 1.0).toFloat().coerceIn(0.5f, 1.8f),
+                    autoSpeakerFocus = obj.optBoolean("autoSpeakerFocus", false),
+                    impactEffect = ImpactEffect.fromId(obj.optString("impactEffect", "none")),
+                    voiceCleanupEnabled = obj.optBoolean("voiceCleanupEnabled", false),
+                    voiceTrimStartSec = obj.optDouble("voiceTrimStartSec", 0.0).toFloat().coerceAtLeast(0f),
+                    voiceTrimEndSec = obj.optDouble("voiceTrimEndSec", 0.0).toFloat().coerceAtLeast(0f),
+                    voiceFadeInSec = obj.optDouble("voiceFadeInSec", 0.0).toFloat().coerceAtLeast(0f),
+                    voiceFadeOutSec = obj.optDouble("voiceFadeOutSec", 0.0).toFloat().coerceAtLeast(0f),
+                    subtitleColorHex = safeHex(obj.optString("subtitleColorHex"), "#FFFFFF"),
+                    subtitlePosition = SubtitlePosition.fromId(obj.optString("subtitlePosition", "bottom")),
+                    subtitleBgOpacity = obj.optDouble("subtitleBgOpacity", 0.80).toFloat().coerceIn(0f, 1f),
+                    timeOfDay = TimeOfDay.fromId(obj.optString("timeOfDay", "auto")),
+                    locationBanner = obj.optString("locationBanner", "").take(36),
+                    voicePitchOverride = obj.optDouble("voicePitchOverride", 1.0).toFloat().coerceIn(0.65f, 1.45f),
+                    voiceSpeedOverride = obj.optDouble("voiceSpeedOverride", 1.0).toFloat().coerceIn(0.65f, 1.45f),
+                    bgmDuckingLevel = obj.optDouble("bgmDuckingLevel", 0.28).toFloat().coerceIn(0.10f, 1.0f),
+                    reactionSticker = ReactionSticker.fromId(obj.optString("reactionSticker", "none")),
+                    bgBlurLevel = obj.optDouble("bgBlurLevel", 0.0).toFloat().coerceIn(0f, 1f),
+                    splitScreenPhoneMode = obj.optBoolean("splitScreenPhoneMode", false),
+                    frameOverlay = FrameOverlay.fromId(obj.optString("frameOverlay", "none")),
+                    subtitleOutlineEnabled = obj.optBoolean("subtitleOutlineEnabled", true),
+                    timeJumpCardText = obj.optString("timeJumpCardText", "").take(36),
+                    breakingTickerText = obj.optString("breakingTickerText", "").take(90),
+                    autoMicroMotion = obj.optBoolean("autoMicroMotion", true),
+                    floatingCalloutText = obj.optString("floatingCalloutText", "").take(36),
+                    pauseBeforeSec = obj.optDouble("pauseBeforeSec", 0.0).toFloat().coerceIn(0f, 2f),
+                    pauseAfterSec = obj.optDouble("pauseAfterSec", 0.0).toFloat().coerceIn(0f, 2f),
+                    backgroundLife = BackgroundLifeEffect.fromId(obj.optString("backgroundLife", "none")),
+                    thoughtBubbleText = obj.optString("thoughtBubbleText", "").take(54),
+                    actionOverlay = ActionOverlayEffect.fromId(obj.optString("actionOverlay", "none")),
+                    voiceSpace = VoiceSpacePreset.fromId(obj.optString("voiceSpace", "none")),
+                    hookBadgeText = obj.optString("hookBadgeText", "").take(36),
+                    hookCountdownEnabled = obj.optBoolean("hookCountdownEnabled", false),
+                    timedSfxCues = obj.optJSONArray("timedSfxCues")?.let { arr ->
+                        buildList {
+                            for (k in 0 until arr.length()) {
+                                val co = arr.optJSONObject(k) ?: continue
+                                add(
+                                    TimedSfxCue(
+                                        id = co.optString("id", UUID.randomUUID().toString()),
+                                        atSec = co.optDouble("atSec", 1.5).toFloat().coerceIn(0f, 20f),
+                                        sfxPreset = SfxPreset.fromId(co.optString("sfxPreset", "door_knock")),
+                                        volume = co.optDouble("volume", 0.75).toFloat().coerceIn(0f, 1f)
+                                    )
+                                )
+                            }
+                        }
+                    }.orEmpty(),
                     characters = characters
                 )
             )

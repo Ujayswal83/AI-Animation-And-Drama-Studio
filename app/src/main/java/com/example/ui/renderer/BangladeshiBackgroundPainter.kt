@@ -37,6 +37,18 @@ internal object BangladeshiBackgroundPainter {
             BackgroundTheme.GREEN_FIELD -> {
                 drawGreenField(canvas, w, h, groundY, timeSec, paint); true
             }
+            BackgroundTheme.POHELA_BOISHAKH -> {
+                drawPohelaBoishakh(canvas, w, h, groundY, timeSec, paint); true
+            }
+            BackgroundTheme.EID_FESTIVAL -> {
+                drawEidFestival(canvas, w, h, groundY, timeSec, paint); true
+            }
+            BackgroundTheme.MONSOON_RAIN -> {
+                drawMonsoonRain(canvas, w, h, groundY, timeSec, paint); true
+            }
+            BackgroundTheme.WINTER_MORNING -> {
+                drawWinterMorning(canvas, w, h, groundY, timeSec, paint); true
+            }
             BackgroundTheme.VILLAGE_HOMESTEAD -> {
                 drawVillageHomestead(canvas, w, h, groundY, timeSec, paint); true
             }
@@ -924,5 +936,161 @@ internal object BangladeshiBackgroundPainter {
         // Cobblestone lane
         paint.color = Color.parseColor("#302B27")
         canvas.drawRect(0f, groundY, w, h, paint)
+    }
+
+    private fun drawPohelaBoishakh(canvas: Canvas, w: Float, h: Float, groundY: Float, timeSec: Float, paint: Paint) {
+        drawSun(canvas, w * 0.50f, h * 0.24f, w * 0.11f, Color.parseColor("#FEF08A"), Color.argb(120, 239, 68, 68), paint)
+        drawBirds(canvas, w, h, timeSec, Color.argb(180, 127, 29, 29), paint)
+
+        // Festive red-and-white triangular buntings (বৈশাখী পতাকা)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.parseColor("#7F1D1D")
+        paint.strokeWidth = 2.5f
+        val rope = Path().apply {
+            moveTo(0f, h * 0.18f)
+            quadTo(w * 0.5f, h * 0.26f, w, h * 0.18f)
+        }
+        canvas.drawPath(rope, paint)
+        paint.style = Paint.Style.FILL
+        for (i in 0..8) {
+            val t = (i + 0.5f) / 9f
+            val bx = w * t
+            val by = h * (0.18f + 0.08f * 4f * t * (1f - t))
+            val sway = sin(timeSec * 3.5f + i) * 4f
+            val flag = Path().apply {
+                moveTo(bx - 12f, by)
+                lineTo(bx + 12f, by)
+                lineTo(bx + sway, by + 26f)
+                close()
+            }
+            paint.color = if (i % 2 == 0) Color.parseColor("#FFFFFF") else Color.parseColor("#DC2626")
+            canvas.drawPath(flag, paint)
+        }
+
+        // Traditional Mangal Shobhajatra arch backdrop
+        paint.color = Color.parseColor("#FFFFFF")
+        canvas.drawRect(w * 0.14f, groundY - h * 0.28f, w * 0.19f, groundY, paint)
+        canvas.drawRect(w * 0.81f, groundY - h * 0.28f, w * 0.86f, groundY, paint)
+        paint.color = Color.parseColor("#DC2626")
+        canvas.drawRoundRect(w * 0.11f, groundY - h * 0.34f, w * 0.89f, groundY - h * 0.25f, 12f, 12f, paint)
+        paint.color = Color.parseColor("#FDE047")
+        for (i in 0..5) {
+            canvas.drawCircle(w * (0.20f + i * 0.12f), groundY - h * 0.295f, w * 0.018f, paint)
+        }
+
+        // Warm festive ground with white alpana circle motifs
+        paint.color = Color.parseColor("#7C2D12")
+        canvas.drawRect(0f, groundY, w, h, paint)
+        paint.style = Paint.Style.STROKE
+        paint.color = Color.argb(200, 255, 255, 255)
+        paint.strokeWidth = 3.5f
+        canvas.drawOval(RectF(w * 0.18f, groundY + h * 0.03f, w * 0.82f, groundY + h * 0.20f), paint)
+        canvas.drawOval(RectF(w * 0.30f, groundY + h * 0.06f, w * 0.70f, groundY + h * 0.17f), paint)
+        paint.style = Paint.Style.FILL
+    }
+
+    private fun drawEidFestival(canvas: Canvas, w: Float, h: Float, groundY: Float, timeSec: Float, paint: Paint) {
+        // Twinkling night stars
+        for (i in 0..22) {
+            val sx = ((i * 83f) % w)
+            val sy = ((i * 47f) % (h * 0.42f))
+            val pulse = (140 + 115 * sin(timeSec * 3.2f + i)).toInt().coerceIn(60, 255)
+            paint.color = Color.argb(pulse, 254, 240, 138)
+            canvas.drawCircle(sx, sy, if (i % 3 == 0) 3.5f else 2f, paint)
+        }
+        // Crescent Eid moon
+        val mx = w * 0.74f
+        val my = h * 0.20f
+        val mr = w * 0.085f
+        drawSun(canvas, mx, my, mr, Color.parseColor("#FEF08A"), Color.argb(85, 253, 224, 71), paint)
+        paint.color = Color.parseColor("#062C43")
+        canvas.drawCircle(mx + mr * 0.38f, my - mr * 0.14f, mr * 0.86f, paint)
+
+        // Mosque dome & twin minarets silhouette
+        paint.color = Color.parseColor("#0F2933")
+        canvas.drawRect(w * 0.20f, groundY - h * 0.18f, w * 0.80f, groundY, paint)
+        canvas.drawArc(RectF(w * 0.32f, groundY - h * 0.34f, w * 0.68f, groundY - h * 0.06f), 180f, 180f, true, paint)
+        canvas.drawRect(w * 0.14f, groundY - h * 0.36f, w * 0.19f, groundY, paint)
+        canvas.drawRect(w * 0.81f, groundY - h * 0.36f, w * 0.86f, groundY, paint)
+        paint.color = Color.parseColor("#F59E0B")
+        canvas.drawCircle(w * 0.50f, groundY - h * 0.35f, w * 0.016f, paint)
+
+        // Glowing Eid lanterns hanging across top
+        for (i in 0..4) {
+            val lx = w * (0.14f + i * 0.18f)
+            val ly = h * (0.11f + (i % 2) * 0.04f) + sin(timeSec * 2.2f + i) * 3f
+            paint.color = Color.parseColor("#F59E0B")
+            paint.strokeWidth = 2f
+            canvas.drawLine(lx, 0f, lx, ly, paint)
+            drawSun(canvas, lx, ly + 8f, w * 0.018f, Color.parseColor("#FEF9C3"), Color.argb(110, 245, 158, 11), paint)
+        }
+        paint.color = Color.parseColor("#132A13")
+        canvas.drawRect(0f, groundY, w, h, paint)
+    }
+
+    private fun drawMonsoonRain(canvas: Canvas, w: Float, h: Float, groundY: Float, timeSec: Float, paint: Paint) {
+        // Dark lush monsoon rain clouds
+        paint.color = Color.argb(190, 51, 65, 85)
+        drawCloud(canvas, ((w * 0.24f + timeSec * 10f) % (w + 110f)) - 55f, h * 0.15f, w * 0.13f, 200, paint)
+        drawCloud(canvas, ((w * 0.72f + timeSec * 8f) % (w + 110f)) - 55f, h * 0.18f, w * 0.12f, 200, paint)
+        drawTreeLine(canvas, w, groundY, h * 0.18f, Color.parseColor("#064E3B"), paint)
+
+        // Kadam flower tree (কদম গাছ) on the left
+        paint.color = Color.parseColor("#3E2723")
+        canvas.drawRect(w * 0.13f, groundY - h * 0.25f, w * 0.18f, groundY, paint)
+        paint.color = Color.parseColor("#14532D")
+        canvas.drawCircle(w * 0.155f, groundY - h * 0.28f, w * 0.12f, paint)
+        paint.color = Color.parseColor("#FACC15")
+        canvas.drawCircle(w * 0.11f, groundY - h * 0.27f, 7f, paint)
+        canvas.drawCircle(w * 0.19f, groundY - h * 0.30f, 8f, paint)
+        canvas.drawCircle(w * 0.16f, groundY - h * 0.22f, 6f, paint)
+
+        // Rain-soaked shimmering ground & puddles
+        paint.color = Color.parseColor("#1E3A2F")
+        canvas.drawRect(0f, groundY, w, h, paint)
+        paint.color = Color.argb(120, 125, 211, 252)
+        val ripple = sin(timeSec * 5f) * 6f
+        canvas.drawOval(RectF(w * 0.30f - ripple, groundY + h * 0.08f, w * 0.70f + ripple, groundY + h * 0.15f), paint)
+
+        // Diagonal rain streaks
+        paint.strokeWidth = 2.2f
+        paint.color = Color.argb(145, 186, 230, 253)
+        for (i in 0..34) {
+            val rx = ((i * 53f + timeSec * 140f) % (w + 40f)) - 20f
+            val ry = ((i * 67f + timeSec * 420f) % h)
+            canvas.drawLine(rx, ry, rx - 8f, ry + 26f, paint)
+        }
+    }
+
+    private fun drawWinterMorning(canvas: Canvas, w: Float, h: Float, groundY: Float, timeSec: Float, paint: Paint) {
+        // Soft misty golden winter sun
+        drawSun(canvas, w * 0.68f, h * 0.28f, w * 0.10f, Color.parseColor("#FEF3C7"), Color.argb(95, 253, 230, 138), paint)
+        drawTreeLine(canvas, w, groundY, h * 0.14f, Color.argb(150, 71, 85, 105), paint)
+
+        val sway = sin(timeSec * 1.1f)
+        // Date palm tree (খেজুর গাছ) with sap pot (রসের হাঁড়ি)
+        drawPalmTree(canvas, w * 0.20f, groundY, h * 0.36f, w * 0.05f, paint, sway)
+        paint.color = Color.parseColor("#92400E")
+        canvas.drawCircle(w * 0.235f, groundY - h * 0.25f, w * 0.024f, paint)
+
+        // Bright golden mustard flower field (সরিষা ফুলের ক্ষেত)
+        paint.color = Color.parseColor("#65A30D")
+        canvas.drawRect(0f, groundY, w, h, paint)
+        paint.color = Color.parseColor("#FACC15")
+        canvas.drawRect(0f, groundY + h * 0.02f, w, h * 0.90f, paint)
+        for (i in 0..18) {
+            val fx = (i / 18f) * w
+            val fy = groundY + h * (0.04f + (i % 3) * 0.045f)
+            paint.color = Color.parseColor("#FEF08A")
+            canvas.drawCircle(fx, fy, 4.5f, paint)
+        }
+
+        // Drifting morning mist bands (কুয়াশা)
+        for (m in 0..2) {
+            val my = groundY - h * (0.02f + m * 0.06f)
+            val mx = sin(timeSec * 0.5f + m) * w * 0.06f
+            paint.color = Color.argb(72 - m * 14, 241, 245, 249)
+            canvas.drawOval(RectF(-w * 0.15f + mx, my - 24f, w * 1.15f + mx, my + 24f), paint)
+        }
     }
 }

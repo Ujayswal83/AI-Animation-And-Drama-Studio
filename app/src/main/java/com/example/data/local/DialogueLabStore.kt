@@ -12,6 +12,7 @@ import com.example.data.model.ClothingStyle
 import com.example.data.model.EmotionType
 import com.example.data.model.HairStyle
 import com.example.data.model.SfxPreset
+import com.example.data.model.VoiceEffect
 import com.example.data.model.VoicePreset
 import org.json.JSONArray
 import org.json.JSONObject
@@ -81,7 +82,9 @@ data class DialogueLabLine(
     val ageProfile: VoiceAgeProfile = VoiceAgeProfile.ADULT,
     val pitch: Float = 1.0f,
     val speechRate: Float = 0.95f,
-    val durationSec: Double = 5.0
+    val durationSec: Double = 5.0,
+    val voiceAudioPath: String? = null,
+    val voiceEffect: VoiceEffect = VoiceEffect.NONE
 )
 
 /**
@@ -292,6 +295,8 @@ object DialogueLabStore {
                 put("pitch", ln.pitch.toDouble())
                 put("speechRate", ln.speechRate.toDouble())
                 put("durationSec", ln.durationSec)
+                if (!ln.voiceAudioPath.isNullOrBlank()) put("voiceAudioPath", ln.voiceAudioPath)
+                put("voiceEffect", ln.voiceEffect.id)
             })
         }
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().putString(KEY_DRAFT_LINES, arr.toString()).apply()
@@ -319,7 +324,9 @@ object DialogueLabStore {
                             ageProfile = VoiceAgeProfile.fromId(o.optString("ageProfile")),
                             pitch = o.optDouble("pitch", 1.0).toFloat().coerceIn(0.65f, 1.55f),
                             speechRate = o.optDouble("speechRate", 0.95).toFloat().coerceIn(0.65f, 1.40f),
-                            durationSec = o.optDouble("durationSec", 5.0).coerceIn(2.0, 15.0)
+                            durationSec = o.optDouble("durationSec", 5.0).coerceIn(2.0, 15.0),
+                            voiceAudioPath = o.optString("voiceAudioPath").takeIf { it.isNotBlank() && File(it).exists() },
+                            voiceEffect = VoiceEffect.fromId(o.optString("voiceEffect", "none"))
                         )
                     )
                 }

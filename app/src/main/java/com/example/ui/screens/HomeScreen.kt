@@ -31,11 +31,13 @@ import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Mic
 import androidx.compose.material.icons.rounded.MovieCreation
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.PushPin
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Security
 import androidx.compose.material.icons.rounded.Close
@@ -82,6 +84,7 @@ import com.example.core.localizedLabel
 import com.example.core.localizedSubtitle
 import com.example.core.localizedTitle
 import com.example.core.tr
+import com.example.data.local.ProjectOrgStore
 import com.example.data.model.CreationMode
 import com.example.data.model.StarterTemplate
 import com.example.data.model.StarterTemplates
@@ -121,6 +124,9 @@ fun HomeScreen(
     val context = LocalContext.current
     var searchQuery by remember { mutableStateOf("") }
     var filterMode by remember { mutableStateOf<CreationMode?>(null) }
+    var orgState by remember { mutableStateOf(ProjectOrgStore.load(context)) }
+    var selectedFolderFilter by remember { mutableStateOf<String?>(null) }
+    var folderAssignTarget by remember { mutableStateOf<StudioProject?>(null) }
     var renameTarget by remember { mutableStateOf<StudioProject?>(null) }
     var renameDraft by remember { mutableStateOf("") }
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
@@ -139,14 +145,19 @@ fun HomeScreen(
         }
     }
 
-    val filteredProjects = remember(projects, searchQuery, filterMode) {
+    val filteredProjects = remember(projects, searchQuery, filterMode, selectedFolderFilter, orgState) {
         projects.filter { p ->
             val matchMode = filterMode == null || p.mode == filterMode
+            val matchFolder = selectedFolderFilter == null || orgState.foldersByProjectId[p.id] == selectedFolderFilter
             val matchText = searchQuery.isBlank() ||
                 p.title.contains(searchQuery.trim(), ignoreCase = true) ||
-                p.prompt.contains(searchQuery.trim(), ignoreCase = true)
-            matchMode && matchText
-        }
+                p.prompt.contains(searchQuery.trim(), ignoreCase = true) ||
+                orgState.foldersByProjectId[p.id]?.contains(searchQuery.trim(), ignoreCase = true) == true
+            matchMode && matchFolder && matchText
+        }.sortedWith(
+            compareByDescending<StudioProject> { orgState.pinnedIds.contains(it.id) }
+                .thenByDescending { it.updatedAt }
+        )
     }
     val heroPreview = if (LocalInspectionMode.current) {
         painterResource(R.drawable.img_studio_hero_1798382989625)
@@ -568,6 +579,29 @@ fun HomeScreen(
                                 )
                             }
                         }
+                        val activeFolders = remember(orgState) {
+                            orgState.foldersByProjectId.values.distinct().sorted()
+                        }
+                        if (activeFolders.isNotEmpty()) {
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                item {
+                                    com.example.ui.components.StudioChipOption(
+                                        label = tr("সব ফোল্ডার", "All Folders"),
+                                        selected = selectedFolderFilter == null,
+                                        accentColor = StudioAmber,
+                                        onClick = { selectedFolderFilter = null }
+                                    )
+                                }
+                                items(activeFolders) { folder ->
+                                    com.example.ui.components.StudioChipOption(
+                                        label = folder,
+                                        selected = selectedFolderFilter == folder,
+                                        accentColor = StudioAmber,
+                                        onClick = { selectedFolderFilter = if (selectedFolderFilter == folder) null else folder }
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -637,6 +671,10 @@ fun HomeScreen(
                 items(filteredProjects, key = { it.id }) { project ->
                     RecentProjectCard(
                         project = project,
+                        isPinned = orgState.pinnedIds.contains(project.id),
+                        folderName = orgState.foldersByProjectId[project.id],
+                        onTogglePin = { orgState = ProjectOrgStore.togglePin(context, project.id) },
+                        onOpenFolderPicker = { folderAssignTarget = project },
                         onOpenStoryboard = { onOpenProject(project, false) },
                         onOpenEditor = { onOpenProject(project, true) },
                         onRename = {
@@ -689,6 +727,55 @@ fun HomeScreen(
         )
     }
 
+    folderAssignTarget?.let { target ->
+        val currentFolder = orgState.foldersByProjectId[target.id]
+        AlertDialog(
+            onDismissRequest = { folderAssignTarget = null },
+            title = { Text(tr("সিরিজ ফোল্ডারে রাখুন", "Assign to Series Folder")) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(target.title, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    orgState.availableFolders.forEach { folder ->
+                        Surface(
+                            onClick = {
+                                orgState = ProjectOrgStore.setFolder(context, target.id, folder)
+                                folderAssignTarget = null
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (currentFolder == folder) StudioAmber.copy(alpha = 0.22f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, if (currentFolder == folder) StudioAmber else MaterialTheme.colorScheme.outlineVariant),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Rounded.Folder, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(folder, style = MaterialTheme.typography.bodyMedium)
+                            }
+                        }
+                    }
+                    if (!currentFolder.isNullOrBlank()) {
+                        TextButton(
+                            onClick = {
+                                orgState = ProjectOrgStore.setFolder(context, target.id, null)
+                                folderAssignTarget = null
+                            }
+                        ) {
+                            Text(tr("ফোল্ডার থেকে সরান", "Remove from folder"), color = StudioCyan)
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { folderAssignTarget = null }) {
+                    Text(tr("বন্ধ করুন", "Close"))
+                }
+            }
+        )
+    }
+
     if (showDiagnosticsSheet) {
         FirebaseDiagnosticsSheet(
             onDismiss = { showDiagnosticsSheet = false }
@@ -699,6 +786,10 @@ fun HomeScreen(
 @Composable
 private fun RecentProjectCard(
     project: StudioProject,
+    isPinned: Boolean = false,
+    folderName: String? = null,
+    onTogglePin: () -> Unit = {},
+    onOpenFolderPicker: () -> Unit = {},
     onOpenStoryboard: () -> Unit,
     onOpenEditor: () -> Unit,
     onRename: () -> Unit,
@@ -720,7 +811,7 @@ private fun RecentProjectCard(
         onClick = onOpenStoryboard,
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        border = BorderStroke(if (isPinned) 1.5.dp else 1.dp, if (isPinned) StudioAmber.copy(alpha = 0.7f) else MaterialTheme.colorScheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .testTag("project_card_${project.id}")
@@ -728,13 +819,23 @@ private fun RecentProjectCard(
         Column(modifier = Modifier.padding(14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = project.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        if (isPinned) {
+                            Icon(
+                                imageVector = Icons.Rounded.PushPin,
+                                contentDescription = tr("পিন করা", "Pinned"),
+                                tint = StudioAmber,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                        Text(
+                            text = project.title,
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = tr(
@@ -753,6 +854,42 @@ private fun RecentProjectCard(
                         imageVector = Icons.Rounded.PlayArrow,
                         contentDescription = tr("এডিটরে খুলুন", "Open in editor"),
                         tint = StudioCyan
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                StudioPillBadge(text = project.mode.localizedLabel(lang), color = accent)
+                if (!folderName.isNullOrBlank()) {
+                    StudioPillBadge(text = folderName, color = StudioAmber)
+                }
+                StudioPillBadge(text = project.visualMode.localizedLabel(lang), color = StudioCyan)
+                StudioPillBadge(text = project.aspectRatio.localizedLabel(lang), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                IconButton(
+                    onClick = onTogglePin,
+                    modifier = Modifier.testTag("pin_project_${project.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = if (isPinned) tr("আনপিন করুন", "Unpin") else tr("পিন করুন", "Pin"),
+                        tint = if (isPinned) StudioAmber else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                IconButton(
+                    onClick = onOpenFolderPicker,
+                    modifier = Modifier.testTag("folder_project_${project.id}")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Folder,
+                        contentDescription = tr("ফোল্ডারে রাখুন", "Assign folder"),
+                        tint = if (!folderName.isNullOrBlank()) StudioAmber else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
                 IconButton(
@@ -785,12 +922,6 @@ private fun RecentProjectCard(
                         tint = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                StudioPillBadge(text = project.mode.localizedLabel(lang), color = accent)
-                StudioPillBadge(text = project.visualMode.localizedLabel(lang), color = StudioCyan)
-                StudioPillBadge(text = project.aspectRatio.localizedLabel(lang), color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

@@ -198,6 +198,11 @@ object SceneRenderer3D {
             )
         }
 
+        // Living Background Animation (Birds, Rickshaw, Boat, Swaying Trees)
+        if (scene.backgroundLife != com.example.data.model.BackgroundLifeEffect.NONE) {
+            SceneRenderer2D.drawBackgroundLife(canvas, width, height, scene.backgroundLife, timeSec, paint)
+        }
+
         // 1. 3D Floor Grid (subtle over AI backdrop, stronger in pure studio mode)
         paint.color = accent
         paint.strokeWidth = 2f
@@ -242,7 +247,10 @@ object SceneRenderer3D {
 
         // 2.5 Scene prop accent in 3D viewport
         if (scene.prop != PropType.NONE) {
-            SceneRenderer2D.drawSceneProp2D(canvas, width, height, scene.prop, timeSec, paint)
+            SceneRenderer2D.drawSceneProp2D(
+                canvas, width, height, scene.prop, timeSec, paint,
+                propX = scene.propX, propY = scene.propY, propScale = scene.propScale
+            )
         }
 
         // 3. 3D Cartoon Characters with speaker spotlight & audio-synced lip-sync
@@ -304,9 +312,33 @@ object SceneRenderer3D {
                     paint = paint,
                     style = scene.subtitleStyle,
                     progress = progress.coerceIn(0f, 1f),
-                    speakerName = scene.speakerName
+                    speakerName = scene.speakerName,
+                    textColorHex = scene.subtitleColorHex,
+                    position = scene.subtitlePosition,
+                    bgOpacity = scene.subtitleBgOpacity,
+                    outlineEnabled = scene.subtitleOutlineEnabled
                 )
             }
+        }
+
+        if (scene.breakingTickerText.isNotBlank()) {
+            SceneRenderer2D.drawBreakingNewsTicker(canvas, width, height, scene.breakingTickerText, timeSec, paint)
+        }
+        val clampedP = progress.coerceIn(0f, 1f)
+        if (scene.floatingCalloutText.isNotBlank()) {
+            SceneRenderer2D.drawFloatingCalloutTitle(canvas, width, height, scene.floatingCalloutText, clampedP, paint)
+        }
+        if (scene.actionOverlay != com.example.data.model.ActionOverlayEffect.NONE) {
+            SceneRenderer2D.drawActionOverlay(canvas, width, height, scene.actionOverlay, timeSec, paint)
+        }
+        if (scene.thoughtBubbleText.isNotBlank()) {
+            SceneRenderer2D.drawThoughtBubble(canvas, width, height, scene.thoughtBubbleText, width * 0.56f, height * 0.34f, clampedP, timeSec, paint)
+        }
+        if (scene.hookBadgeText.isNotBlank() || scene.hookCountdownEnabled) {
+            SceneRenderer2D.drawHookAndCountdown(canvas, width, height, scene.hookBadgeText, scene.hookCountdownEnabled, clampedP, paint)
+        }
+        if (scene.timeJumpCardText.isNotBlank() && clampedP < 0.44f) {
+            SceneRenderer2D.drawTimeJumpCard(canvas, width, height, scene.timeJumpCardText, clampedP / 0.44f, paint)
         }
     }
 
@@ -395,7 +427,11 @@ object SceneRenderer3D {
         val phase = timeSec * 4f + idx * 1.5f
         val bob = when (c.action) {
             CharacterAction.JUMP -> abs(sin(phase)) * 0.85f
+            CharacterAction.RUN -> abs(sin(phase * 2.4f)) * 0.32f
             CharacterAction.WALK -> abs(sin(phase * 1.4f)) * 0.14f
+            CharacterAction.SIT_TALK -> -0.28f + sin(phase * 1.2f) * 0.03f
+            CharacterAction.SURPRISED -> abs(sin(phase * 2.0f)) * 0.35f
+            CharacterAction.ANGRY_GESTURE -> abs(sin(phase * 3.0f)) * 0.14f
             else -> sin(phase * 0.7f) * 0.06f
         }
         val primary = parseHex(c.colorHex, Color.parseColor("#22D3EE"))
@@ -456,6 +492,11 @@ object SceneRenderer3D {
         )
         drawBox3D(canvas, Vec3((lHipPos.x + lFootPos.x) * 0.5f, (lHipPos.y + lFootPos.y) * 0.5f, (lHipPos.z + lFootPos.z) * 0.5f), 0.22f * s, 0.70f * s * ll, 0.24f * s, legColor, paint, project)
         drawBox3D(canvas, Vec3((rHipPos.x + rFootPos.x) * 0.5f, (rHipPos.y + rFootPos.y) * 0.5f, (rHipPos.z + rFootPos.z) * 0.5f), 0.22f * s, 0.70f * s * ll, 0.24f * s, legColor, paint, project)
+        // 3D Cartoon Shoes with light sole trim
+        drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y + 0.04f * s, lFootPos.z - 0.08f * s), 0.26f * s, 0.14f * s, 0.36f * s, secondary, paint, project)
+        drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y + 0.04f * s, rFootPos.z - 0.08f * s), 0.26f * s, 0.14f * s, 0.36f * s, secondary, paint, project)
+        drawBox3D(canvas, Vec3(lFootPos.x, lFootPos.y - 0.02f * s, lFootPos.z - 0.08f * s), 0.27f * s, 0.05f * s, 0.37f * s, Color.parseColor("#F8FAFC"), paint, project)
+        drawBox3D(canvas, Vec3(rFootPos.x, rFootPos.y - 0.02f * s, rFootPos.z - 0.08f * s), 0.27f * s, 0.05f * s, 0.37f * s, Color.parseColor("#F8FAFC"), paint, project)
 
         // Clothing body
         val torsoCenterX = worldX + leanDx * 0.6f
@@ -534,6 +575,11 @@ object SceneRenderer3D {
         )
         drawBox3D(canvas, Vec3((lShPos.x + lHdPos.x) * 0.5f, (lShPos.y + lHdPos.y) * 0.5f, (lShPos.z + lHdPos.z) * 0.5f), 0.24f * s, armLen * 0.9f, 0.24f * s, armColor, paint, project, frontShader = if (c.clothingStyle != ClothingStyle.SAREE) textureShader else null)
         drawBox3D(canvas, Vec3((rShPos.x + rHdPos.x) * 0.5f, (rShPos.y + rHdPos.y) * 0.5f, (rShPos.z + rHdPos.z) * 0.5f), 0.24f * s, armLen * 0.9f, 0.24f * s, armColor, paint, project, frontShader = if (c.clothingStyle != ClothingStyle.SAREE) textureShader else null)
+        if (c.heldProp != com.example.data.model.HeldProp.NONE) {
+            project(rHdPos)?.let { rhp ->
+                SceneRenderer2D.drawHeldProp2D(canvas, rhp.x, rhp.y, rhp.scale * 0.95f * s, c.heldProp, paint)
+            }
+        }
 
         // Head position influenced by torsoLean, headTilt & headNod
         val headX = worldX + leanDx + sin(rig.headTilt * deg) * 0.16f * s
@@ -565,17 +611,34 @@ object SceneRenderer3D {
             drawBox3D(canvas, Vec3(headX + 0.48f * s * hs, headY, headZ), 0.18f * s, 0.34f * s, 0.30f * s, secondary, paint, project)
         }
 
-        // Head sphere with specular highlight, hair cap & expression
+        // 3D Human-like Neck connecting torso and head
+        drawBox3D(canvas, Vec3(worldX + leanDx * 0.8f, 1.66f * s + bob, worldZ), 0.26f * s, 0.28f * s, 0.26f * s, skinColor, paint, project)
+
+        // Head sphere with crisp cartoon outline, ears, hair cap & expressive face
         project(Vec3(headX, headY, headZ))?.let { hp ->
             val hr = hp.scale * 0.42f * s * hs
+            val faceOut = Color.parseColor("#231815")
+            // Rounded Cartoon Ears
+            val earR = hr * 0.22f
+            listOf(hp.x - hr * 0.94f, hp.x + hr * 0.94f).forEach { ex ->
+                paint.color = faceOut
+                canvas.drawOval(ex - earR - 2f, hp.y - earR * 0.95f - 2f, ex + earR + 2f, hp.y + earR * 1.15f + 2f, paint)
+                paint.color = skinColor
+                canvas.drawOval(ex - earR, hp.y - earR * 0.95f, ex + earR, hp.y + earR * 1.15f, paint)
+                paint.color = Color.argb(55, 160, 82, 45)
+                canvas.drawOval(ex - earR * 0.45f, hp.y - earR * 0.45f, ex + earR * 0.45f, hp.y + earR * 0.55f, paint)
+            }
+            // Soft oval human head with crisp outline
+            paint.color = faceOut
+            canvas.drawOval(hp.x - hr * 0.98f - 2.4f, hp.y - hr * 1.04f - 2.4f, hp.x + hr * 0.98f + 2.4f, hp.y + hr * 1.02f + 2.4f, paint)
             paint.color = skinColor
-            canvas.drawCircle(hp.x, hp.y, hr, paint)
+            canvas.drawOval(hp.x - hr * 0.98f, hp.y - hr * 1.04f, hp.x + hr * 0.98f, hp.y + hr * 1.02f, paint)
             paint.color = if (c.hairStyle == HairStyle.CAP) secondary else hairColor
-            canvas.drawArc(hp.x - hr * 1.02f, hp.y - hr * 1.05f, hp.x + hr * 1.02f, hp.y + hr * 0.18f, 180f, 180f, true, paint)
-            paint.color = Color.argb(70, 255, 255, 255)
-            canvas.drawCircle(hp.x - hr * 0.26f, hp.y - hr * 0.26f, hr * 0.24f, paint)
+            canvas.drawArc(hp.x - hr * 1.02f, hp.y - hr * 1.06f, hp.x + hr * 1.02f, hp.y + hr * 0.16f, 180f, 180f, true, paint)
+            paint.color = Color.argb(66, 255, 255, 255)
+            canvas.drawOval(hp.x - hr * 0.52f, hp.y - hr * 0.78f, hp.x + hr * 0.08f, hp.y - hr * 0.54f, paint)
             val blink = ((timeSec + idx * 0.92f) % 3.8f) > 3.63f
-            paint.color = Color.parseColor("#0F172A")
+            paint.color = Color.parseColor("#231815")
             // Expressive emotion eyebrows
             paint.style = Paint.Style.STROKE
             paint.strokeWidth = hr * 0.08f
@@ -605,24 +668,58 @@ object SceneRenderer3D {
                 canvas.drawLine(hp.x + hr * 0.16f, hp.y - hr * 0.04f, hp.x + hr * 0.44f, hp.y - hr * 0.04f, paint)
                 paint.style = Paint.Style.FILL
             } else {
-                paint.style = Paint.Style.FILL
-                val eyeR = if (c.emotion == EmotionType.EXCITED) hr * 0.135f else hr * 0.115f
-                canvas.drawCircle(hp.x - hr * 0.3f, hp.y - hr * 0.04f, eyeR, paint)
-                canvas.drawCircle(hp.x + hr * 0.3f, hp.y - hr * 0.04f, eyeR, paint)
-                // Crisp specular catchlights
-                paint.color = Color.WHITE
-                canvas.drawCircle(hp.x - hr * 0.34f, hp.y - hr * 0.08f, eyeR * 0.35f, paint)
-                canvas.drawCircle(hp.x + hr * 0.26f, hp.y - hr * 0.08f, eyeR * 0.35f, paint)
+                // Human-like cartoon sclera + dark iris + sparkle catchlights
+                val sclRx = hr * 0.18f
+                val sclRy = if (c.emotion == EmotionType.EXCITED) hr * 0.20f else hr * 0.17f
+                val pR = hr * 0.098f
+                listOf(hp.x - hr * 0.30f, hp.x + hr * 0.30f).forEach { ex ->
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.WHITE
+                    canvas.drawOval(ex - sclRx, hp.y - hr * 0.04f - sclRy, ex + sclRx, hp.y - hr * 0.04f + sclRy, paint)
+                    paint.style = Paint.Style.STROKE
+                    paint.strokeWidth = (hr * 0.05f).coerceAtLeast(1.6f)
+                    paint.color = faceOut
+                    canvas.drawOval(ex - sclRx, hp.y - hr * 0.04f - sclRy, ex + sclRx, hp.y - hr * 0.04f + sclRy, paint)
+                    paint.style = Paint.Style.FILL
+                    paint.color = Color.parseColor("#3B2418")
+                    canvas.drawCircle(ex, hp.y - hr * 0.03f, pR * 1.15f, paint)
+                    paint.color = Color.parseColor("#0F172A")
+                    canvas.drawCircle(ex, hp.y - hr * 0.03f, pR * 0.7f, paint)
+                    paint.color = Color.WHITE
+                    canvas.drawCircle(ex - pR * 0.42f, hp.y - hr * 0.08f, pR * 0.34f, paint)
+                }
             }
+            // Cute sculpted nose
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = (hr * 0.055f).coerceAtLeast(1.5f)
+            paint.color = Color.argb(115, 120, 53, 15)
+            canvas.drawArc(hp.x - hr * 0.08f, hp.y + hr * 0.06f, hp.x + hr * 0.08f, hp.y + hr * 0.20f, 15f, 150f, false, paint)
+            paint.style = Paint.Style.FILL
+            SceneRenderer2D.drawFacialDetails2D(canvas, hp.x, hp.y + hr * 0.04f, hr * 0.85f, c.facialHair, c.noseRingEnabled, c.ageWrinkles, paint)
             // Warm rosy cheeks on joyful / excited expressions
-            if (c.emotion == EmotionType.JOY || c.emotion == EmotionType.EXCITED) {
-                paint.color = Color.argb(60, 244, 63, 94)
-                canvas.drawCircle(hp.x - hr * 0.50f, hp.y + hr * 0.16f, hr * 0.12f, paint)
-                canvas.drawCircle(hp.x + hr * 0.50f, hp.y + hr * 0.16f, hr * 0.12f, paint)
+            if (c.emotion == EmotionType.JOY || c.emotion == EmotionType.EXCITED || c.emotion == EmotionType.CALM) {
+                paint.color = Color.argb(if (c.emotion == EmotionType.CALM) 38 else 65, 244, 63, 94)
+                canvas.drawOval(hp.x - hr * 0.62f, hp.y + hr * 0.08f, hp.x - hr * 0.38f, hp.y + hr * 0.24f, paint)
+                canvas.drawOval(hp.x + hr * 0.38f, hp.y + hr * 0.08f, hp.x + hr * 0.62f, hp.y + hr * 0.24f, paint)
             }
-            if (c.accessory == AccessoryStyle.BINDHI) {
+            if (c.accessory == AccessoryStyle.BINDHI || c.bindiEnabled) {
                 paint.color = Color.parseColor("#EF4444")
                 canvas.drawCircle(hp.x, hp.y - hr * 0.28f, hr * 0.08f, paint)
+            }
+            if (c.traditionalDetail != com.example.data.model.TraditionalDetail.NONE) {
+                canvas.save()
+                canvas.translate(hp.x, 0f)
+                SceneRenderer2D.drawTraditionalDetail2D(
+                    canvas = canvas,
+                    headCy = hp.y,
+                    headR = hr,
+                    torsoW = hr * 1.4f,
+                    detail = c.traditionalDetail,
+                    bindiEnabled = false,
+                    accentColor = secondary,
+                    paint = paint
+                )
+                canvas.restore()
             }
             if (c.accessory == AccessoryStyle.GLASSES) {
                 paint.style = Paint.Style.STROKE

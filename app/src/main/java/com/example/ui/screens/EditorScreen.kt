@@ -55,15 +55,23 @@ import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PersonAdd
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.RecordVoiceOver
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.automirrored.rounded.Redo
 import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.DoneAll
 import androidx.compose.material.icons.rounded.Remove
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.StarBorder
 import androidx.compose.material.icons.rounded.Stop
 import androidx.compose.material.icons.rounded.Subtitles
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.ViewInAr
 import androidx.compose.material.icons.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.Wallpaper
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -75,6 +83,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -108,18 +117,41 @@ import com.example.data.model.CameraMove
 import com.example.data.model.CharacterAction
 import com.example.data.model.CinemaFilter
 import com.example.data.model.DramaSeries
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.example.data.local.StudioFavoritesStore
+import com.example.data.model.ActionOverlayEffect
+import com.example.data.model.AgeLookPreset
+import com.example.data.model.BackgroundLifeEffect
+import com.example.data.model.CharacterEntryStyle
 import com.example.data.model.EmotionType
+import com.example.data.model.FacialHairStyle
+import com.example.data.model.FrameOverlay
+import com.example.data.model.HairStyle
+import com.example.data.model.HeldProp
+import com.example.data.model.ImpactEffect
+import com.example.data.model.MoodPreset
 import com.example.data.model.PropType
+import com.example.data.model.ReactionSticker
+import com.example.data.model.TraditionalDetail
+import com.example.data.model.VoiceSpacePreset
 import com.example.data.model.SceneSpec
 import com.example.data.model.SfxPreset
 import com.example.data.model.StudioProject
+import com.example.data.model.SubtitlePosition
 import com.example.data.model.SubtitleStyle
+import com.example.data.model.TimeOfDay
+import com.example.data.model.TimedSfxCue
 import com.example.data.model.TransitionType
 import com.example.data.model.VisualMode
+import com.example.data.model.VoiceEffect
 import com.example.data.model.VoicePreset
 import com.example.data.model.WeatherEffect
 import com.example.data.model.applyTimelineAnimations
 import com.example.media.AudioController
+import com.example.media.AudioWaveformData
+import com.example.media.VoiceWaveformExtractor
 import com.example.ui.components.BangladeshiSfxPanel
 import com.example.ui.components.GramBanglaBackgroundPanel
 import com.example.ui.components.MiniMultitrackStrip
@@ -134,6 +166,8 @@ import com.example.ui.theme.StudioError
 import com.example.ui.theme.StudioSuccess
 import com.example.ui.theme.StudioViolet
 import kotlinx.coroutines.delay
+import java.io.File
+import java.util.UUID
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -184,6 +218,9 @@ fun EditorScreen(
     var showFullscreenPreview by remember { mutableStateOf(false) }
     var showSafeZoneOverlay by remember { mutableStateOf(false) }
     var showCastPicker by remember { mutableStateOf(false) }
+    var favorites by remember { mutableStateOf(StudioFavoritesStore.load(context)) }
+    var showQuickScriptDialog by remember { mutableStateOf(false) }
+    var scriptSearchQuery by remember { mutableStateOf("") }
 
     val totalDuration = remember(project.scenes) {
         project.scenes.sumOf { it.durationSec }.toFloat().coerceAtLeast(1f)
@@ -225,20 +262,28 @@ fun EditorScreen(
         }
     }
 
-    // Preload uploaded photo bitmap for active scene & previous scene (for cross-transitions)
+    // Preload uploaded/saved photo bitmap for active scene & previous scene (for cross-transitions)
     val sceneImageBitmap: Bitmap? = remember(currentScene?.imageUri) {
         val uriStr = currentScene?.imageUri ?: return@remember null
         runCatching {
-            context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
-                BitmapFactory.decodeStream(it)
+            if (uriStr.startsWith("/") || uriStr.startsWith("file://")) {
+                BitmapFactory.decodeFile(uriStr.removePrefix("file://"))
+            } else {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
             }
         }.getOrNull()
     }
     val prevSceneImageBitmap: Bitmap? = remember(prevScene?.imageUri) {
         val uriStr = prevScene?.imageUri ?: return@remember null
         runCatching {
-            context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
-                BitmapFactory.decodeStream(it)
+            if (uriStr.startsWith("/") || uriStr.startsWith("file://")) {
+                BitmapFactory.decodeFile(uriStr.removePrefix("file://"))
+            } else {
+                context.contentResolver.openInputStream(Uri.parse(uriStr))?.use {
+                    BitmapFactory.decodeStream(it)
+                }
             }
         }.getOrNull()
     }
@@ -309,12 +354,20 @@ fun EditorScreen(
         }
     }
 
-    // Photo Picker (Play-policy compliant zero-permission picker)
+    // Photo Picker (Play-policy compliant zero-permission picker; copies photo locally for permanent reuse)
     val photoPicker = rememberLauncherForActivityResult(
         ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null && currentScene != null) {
-            onUpdateScene(currentScene.id) { it.copy(imageUri = uri.toString()) }
+            val savedPath = runCatching {
+                val dir = File(context.filesDir, "custom_bg").apply { mkdirs() }
+                val dest = File(dir, "bg_${System.currentTimeMillis()}.jpg")
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    dest.outputStream().use { output -> input.copyTo(output) }
+                }
+                dest.absolutePath.takeIf { dest.exists() && dest.length() > 64L }
+            }.getOrNull() ?: uri.toString()
+            onUpdateScene(currentScene.id) { it.copy(imageUri = savedPath) }
         }
     }
 
@@ -791,6 +844,113 @@ fun EditorScreen(
                                 }
                             }
 
+                            // Reorder Left / Right & 1-Tap Duplicate Scene
+                            val curSceneIdx = project.scenes.indexOfFirst { it.id == currentScene.id }.coerceAtLeast(0)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    enabled = curSceneIdx > 0,
+                                    onClick = {
+                                        val list = project.scenes.toMutableList()
+                                        if (curSceneIdx > 0) {
+                                            val item = list.removeAt(curSceneIdx)
+                                            list.add(curSceneIdx - 1, item)
+                                            val reordered = list.mapIndexed { idx, s -> s.copy(order = idx + 1) }
+                                            onUpdateProject { it.copy(scenes = reordered) }
+                                            onSelectScene(curSceneIdx - 1)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("scene_move_left_btn")
+                                ) {
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "আগে নিন", modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("আগে", maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    enabled = curSceneIdx < project.scenes.lastIndex,
+                                    onClick = {
+                                        val list = project.scenes.toMutableList()
+                                        if (curSceneIdx < list.lastIndex) {
+                                            val item = list.removeAt(curSceneIdx)
+                                            list.add(curSceneIdx + 1, item)
+                                            val reordered = list.mapIndexed { idx, s -> s.copy(order = idx + 1) }
+                                            onUpdateProject { it.copy(scenes = reordered) }
+                                            onSelectScene(curSceneIdx + 1)
+                                        }
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("scene_move_right_btn")
+                                ) {
+                                    Text("পরে", maxLines = 1)
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "পরে নিন", modifier = Modifier.size(16.dp))
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val list = project.scenes.toMutableList()
+                                        val clone = currentScene.copy(id = UUID.randomUUID().toString())
+                                        list.add(curSceneIdx + 1, clone)
+                                        val reordered = list.mapIndexed { idx, s -> s.copy(order = idx + 1) }
+                                        onUpdateProject { it.copy(scenes = reordered) }
+                                        onSelectScene(curSceneIdx + 1)
+                                    },
+                                    border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("scene_duplicate_btn")
+                                ) {
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = "কপি", tint = StudioCyan, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("কপি", color = StudioCyan, maxLines = 1)
+                                }
+                            }
+
+                            // Quick Script View & Search + 1-Tap Apply All Scene Look
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = { showQuickScriptDialog = true },
+                                    border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("editor_quick_script_btn")
+                                ) {
+                                    Icon(Icons.Rounded.Search, contentDescription = null, tint = StudioViolet, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("স্ক্রিপ্ট খুঁজুন", color = StudioViolet, maxLines = 1)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onUpdateProject { p ->
+                                            p.copy(
+                                                scenes = p.scenes.map { sc ->
+                                                    sc.copy(
+                                                        timeOfDay = currentScene.timeOfDay,
+                                                        frameOverlay = currentScene.frameOverlay,
+                                                        bgBlurLevel = currentScene.bgBlurLevel,
+                                                        subtitleOutlineEnabled = currentScene.subtitleOutlineEnabled,
+                                                        subtitleBgOpacity = currentScene.subtitleBgOpacity,
+                                                        subtitlePosition = currentScene.subtitlePosition,
+                                                        bgmDuckingLevel = currentScene.bgmDuckingLevel,
+                                                        autoMicroMotion = currentScene.autoMicroMotion
+                                                    )
+                                                }
+                                            )
+                                        }
+                                    },
+                                    border = BorderStroke(1.dp, StudioSuccess.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).testTag("editor_apply_all_look_btn")
+                                ) {
+                                    Icon(Icons.Rounded.DoneAll, contentDescription = null, tint = StudioSuccess, modifier = Modifier.size(16.dp))
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text("সব দৃশ্যে প্রয়োগ", color = StudioSuccess, maxLines = 1)
+                                }
+                            }
+
                             // Scene Inspector + fine duration trim steppers
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                                 Text("দৃশ্য ${currentScene.order} দৈর্ঘ্য", style = MaterialTheme.typography.titleSmall)
@@ -870,6 +1030,163 @@ fun EditorScreen(
                                 }
                             }
 
+                            // Split-Screen Phone Call Frame Toggle
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, if (currentScene.splitScreenPhoneMode) StudioAmber.copy(alpha = 0.55f) else MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("স্প্লিট-স্ক্রিন ফোন কল ফ্রেম", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "টিভি নাটকের মতো বিভাজক লাইন ও কল ব্যাজ",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = currentScene.splitScreenPhoneMode,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(splitScreenPhoneMode = on) } },
+                                        modifier = Modifier.testTag("split_screen_phone_switch")
+                                    )
+                                }
+                            }
+
+                            // Frame Overlay (Vignette, Vintage Flashback, Film Grain, Soft Border)
+                            Text("ফ্রেম ওভারলে ও ফ্ল্যাশব্যাক লুক", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                FrameOverlay.entries.forEach { fo ->
+                                    StudioChipOption(
+                                        label = fo.localizedLabel(LocalAppLanguage.current),
+                                        selected = currentScene.frameOverlay == fo,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(frameOverlay = fo) } },
+                                        modifier = Modifier.testTag("frame_overlay_${fo.id}")
+                                    )
+                                }
+                            }
+
+                            // 1-Tap Mood Presets (auto-sets lighting, overlay, filter, camera & blur)
+                            Text("১-ট্যাপ মুড প্রিসেট (স্বয়ংক্রিয় আবহ)", style = MaterialTheme.typography.titleSmall, color = StudioAmber)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                MoodPreset.entries.forEach { mood ->
+                                    StudioChipOption(
+                                        label = mood.localizedLabel(LocalAppLanguage.current),
+                                        selected = false,
+                                        accentColor = when (mood) {
+                                            MoodPreset.COMEDY -> StudioSuccess
+                                            MoodPreset.SAD_DRAMA -> StudioCyan
+                                            MoodPreset.HORROR_NIGHT -> StudioViolet
+                                            MoodPreset.THRILLER -> StudioAmber
+                                        },
+                                        onClick = {
+                                            when (mood) {
+                                                MoodPreset.COMEDY -> {
+                                                    onUpdateProject { it.copy(cinemaFilter = CinemaFilter.GOLDEN_HOUR) }
+                                                    onUpdateScene(currentScene.id) {
+                                                        it.copy(
+                                                            timeOfDay = TimeOfDay.NOON,
+                                                            frameOverlay = FrameOverlay.NONE,
+                                                            cameraMove = CameraMove.ZOOM_IN,
+                                                            impactEffect = ImpactEffect.NONE,
+                                                            bgBlurLevel = 0.08f
+                                                        )
+                                                    }
+                                                }
+                                                MoodPreset.SAD_DRAMA -> {
+                                                    onUpdateProject { it.copy(cinemaFilter = CinemaFilter.VINTAGE_SEPIA) }
+                                                    onUpdateScene(currentScene.id) {
+                                                        it.copy(
+                                                            timeOfDay = TimeOfDay.GOLDEN_HOUR,
+                                                            frameOverlay = FrameOverlay.VIGNETTE,
+                                                            cameraMove = CameraMove.ZOOM_OUT,
+                                                            impactEffect = ImpactEffect.NONE,
+                                                            bgBlurLevel = 0.35f
+                                                        )
+                                                    }
+                                                }
+                                                MoodPreset.HORROR_NIGHT -> {
+                                                    onUpdateProject { it.copy(cinemaFilter = CinemaFilter.COOL_MOONLIGHT) }
+                                                    onUpdateScene(currentScene.id) {
+                                                        it.copy(
+                                                            timeOfDay = TimeOfDay.MIDNIGHT,
+                                                            frameOverlay = FrameOverlay.FILM_GRAIN,
+                                                            cameraMove = CameraMove.ZOOM_IN,
+                                                            impactEffect = ImpactEffect.CAMERA_SHAKE,
+                                                            bgBlurLevel = 0.25f
+                                                        )
+                                                    }
+                                                }
+                                                MoodPreset.THRILLER -> {
+                                                    onUpdateProject { it.copy(cinemaFilter = CinemaFilter.NOIR_BW) }
+                                                    onUpdateScene(currentScene.id) {
+                                                        it.copy(
+                                                            timeOfDay = TimeOfDay.EVENING,
+                                                            frameOverlay = FrameOverlay.VINTAGE_FLASHBACK,
+                                                            cameraMove = CameraMove.PAN_RIGHT,
+                                                            impactEffect = ImpactEffect.DRAMATIC_ZOOM,
+                                                            bgBlurLevel = 0.20f
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("mood_preset_${mood.id}")
+                                    )
+                                }
+                            }
+
+                            // Background Favorites (★) Bar
+                            val curBgStarred = favorites.backgroundIds.contains(currentScene.backgroundTheme.id)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("প্রিয় ব্যাকগ্রাউন্ড (★)", style = MaterialTheme.typography.titleSmall, color = StudioAmber)
+                                OutlinedButton(
+                                    onClick = {
+                                        favorites = StudioFavoritesStore.toggleBackground(context, currentScene.backgroundTheme.id)
+                                    },
+                                    border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_fav_bg_btn")
+                                ) {
+                                    Icon(
+                                        if (curBgStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = "ফেভারিট টগল",
+                                        tint = StudioAmber,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (curBgStarred) "স্টার করা" else "স্টার করুন", color = StudioAmber, maxLines = 1)
+                                }
+                            }
+                            val favBgs = favorites.backgroundIds.mapNotNull { id ->
+                                BackgroundTheme.entries.firstOrNull { it.id == id }
+                            }
+                            if (favBgs.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    favBgs.forEach { bg ->
+                                        StudioChipOption(
+                                            label = "★ ${bg.labelBn}",
+                                            selected = currentScene.backgroundTheme == bg,
+                                            accentColor = StudioAmber,
+                                            onClick = { onUpdateScene(currentScene.id) { it.copy(backgroundTheme = bg) } },
+                                            modifier = Modifier.testTag("fav_bg_${bg.id}")
+                                        )
+                                    }
+                                }
+                            }
+
                             var bgCategory by remember { mutableStateOf(BackgroundCategory.ALL) }
                             GramBanglaBackgroundPanel(
                                 selectedTheme = currentScene.backgroundTheme,
@@ -903,6 +1220,271 @@ fun EditorScreen(
                                 }
                             }
 
+                            // Ken Burns Photo Zoom Presets
+                            Text("কেন বার্নস ফটো জুম প্রিসেট", style = MaterialTheme.typography.titleSmall, color = StudioCyan)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                StudioChipOption(
+                                    label = "ডকুমেন্টারি জুম-ইন",
+                                    selected = currentScene.cameraMove == CameraMove.ZOOM_IN,
+                                    accentColor = StudioCyan,
+                                    onClick = { onUpdateScene(currentScene.id) { it.copy(cameraMove = CameraMove.ZOOM_IN) } },
+                                    modifier = Modifier.testTag("ken_burns_zoom_in")
+                                )
+                                StudioChipOption(
+                                    label = "ধীর প্যান",
+                                    selected = currentScene.cameraMove == CameraMove.PAN_RIGHT,
+                                    accentColor = StudioCyan,
+                                    onClick = { onUpdateScene(currentScene.id) { it.copy(cameraMove = CameraMove.PAN_RIGHT) } },
+                                    modifier = Modifier.testTag("ken_burns_slow_pan")
+                                )
+                                StudioChipOption(
+                                    label = "ওয়াইড পুল-আউট",
+                                    selected = currentScene.cameraMove == CameraMove.ZOOM_OUT,
+                                    accentColor = StudioCyan,
+                                    onClick = { onUpdateScene(currentScene.id) { it.copy(cameraMove = CameraMove.ZOOM_OUT) } },
+                                    modifier = Modifier.testTag("ken_burns_wide_pullout")
+                                )
+                            }
+
+                            Text("ড্রামাটিক ইমপ্যাক্ট FX", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ImpactEffect.entries.forEach { fx ->
+                                    StudioChipOption(
+                                        label = fx.localizedLabel(LocalAppLanguage.current),
+                                        selected = currentScene.impactEffect == fx,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(impactEffect = fx) } },
+                                        modifier = Modifier.testTag("impact_fx_${fx.id}")
+                                    )
+                                }
+                            }
+
+                            Text("দিন-রাতের আলো (Time-of-Day)", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TimeOfDay.entries.forEach { tod ->
+                                    StudioChipOption(
+                                        label = tod.localizedLabel(LocalAppLanguage.current),
+                                        selected = currentScene.timeOfDay == tod,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(timeOfDay = tod) } },
+                                        modifier = Modifier.testTag("time_of_day_${tod.id}")
+                                    )
+                                }
+                            }
+
+                            OutlinedTextField(
+                                value = currentScene.locationBanner,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(locationBanner = txt.take(34)) } },
+                                label = { Text("লোকেশন / পরিচয় ব্যানার (যেমন: ঢাকার সকাল)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("location_banner_input")
+                            )
+
+                            // Animated Time-Jump / Chapter Divider Card
+                            OutlinedTextField(
+                                value = currentScene.timeJumpCardText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(timeJumpCardText = txt.take(36)) } },
+                                label = { Text("টাইম-জাম্প কার্ড (যেমন: ২ ঘণ্টা পর...)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("time_jump_card_input")
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("২ ঘণ্টা পর...", "পরদিন সকালে...", "৫ বছর পর...", "অন্যদিকে...").forEach { preset ->
+                                    StudioChipOption(
+                                        label = preset,
+                                        selected = currentScene.timeJumpCardText == preset,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(timeJumpCardText = preset) } }
+                                    )
+                                }
+                                if (currentScene.timeJumpCardText.isNotBlank()) {
+                                    StudioChipOption(
+                                        label = "মুছুন",
+                                        selected = false,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(timeJumpCardText = "") } }
+                                    )
+                                }
+                            }
+
+                            // Scrolling Breaking News Ticker Bar
+                            OutlinedTextField(
+                                value = currentScene.breakingTickerText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(breakingTickerText = txt.take(90)) } },
+                                label = { Text("চলমান নিউজ টিকার (ব্রেকিং স্ক্রল বার)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("breaking_ticker_input")
+                            )
+
+                            // Floating Twist / Callout Pop-up Title
+                            OutlinedTextField(
+                                value = currentScene.floatingCalloutText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(floatingCalloutText = txt.take(36)) } },
+                                label = { Text("ভাসমান টুইস্ট / কলআউট শিরোনাম (যেমন: টুইস্ট!)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("floating_callout_input")
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                listOf("আসলে কী হয়েছিল?", "টুইস্ট!", "অবশেষে...", "বড় চমক!").forEach { preset ->
+                                    StudioChipOption(
+                                        label = preset,
+                                        selected = currentScene.floatingCalloutText == preset,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(floatingCalloutText = preset) } }
+                                    )
+                                }
+                                if (currentScene.floatingCalloutText.isNotBlank()) {
+                                    StudioChipOption(
+                                        label = "মুছুন",
+                                        selected = false,
+                                        accentColor = StudioError,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(floatingCalloutText = "") } }
+                                    )
+                                }
+                            }
+
+                            // 1-Tap Smart Reading Duration Sync (All Scenes)
+                            OutlinedButton(
+                                onClick = {
+                                    onUpdateProject { proj ->
+                                        proj.copy(scenes = proj.scenes.map { sc ->
+                                            val txt = sc.dialogue.ifBlank { sc.narration }.trim()
+                                            val raw = if (txt.isEmpty()) 4.5 else (3.0 + txt.length / 13.0)
+                                            val rounded = (kotlin.math.round(raw * 2.0) / 2.0).coerceIn(3.0, 12.0)
+                                            sc.copy(durationSec = rounded)
+                                        })
+                                    }
+                                },
+                                border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.7f)),
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("auto_sync_durations_btn")
+                            ) {
+                                Text("১-ট্যাপ অটো দৃশ্য সময় (সংলাপ অনুযায়ী সব দৃশ্য)", color = StudioCyan, maxLines = 1)
+                            }
+
+                            // Living Background Animation (Birds, Rickshaw, Boat, Swaying Trees)
+                            Text("জীবন্ত ব্যাকগ্রাউন্ড (চলমান পরিবেশ)", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                BackgroundLifeEffect.entries.forEach { life ->
+                                    StudioChipOption(
+                                        label = life.localizedLabel(editorLang),
+                                        selected = currentScene.backgroundLife == life,
+                                        accentColor = StudioSuccess,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(backgroundLife = life) } },
+                                        modifier = Modifier.testTag("bg_life_${life.id}")
+                                    )
+                                }
+                            }
+
+                            // Anime Action Overlays (Speed Lines, Screen Flash, Shock Burst)
+                            Text("অ্যাকশন ওভারলে ও স্পিড লাইন", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ActionOverlayEffect.entries.forEach { ov ->
+                                    StudioChipOption(
+                                        label = ov.localizedLabel(editorLang),
+                                        selected = currentScene.actionOverlay == ov,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(actionOverlay = ov) } },
+                                        modifier = Modifier.testTag("action_overlay_${ov.id}")
+                                    )
+                                }
+                            }
+
+                            // Thought Bubble Flashback
+                            OutlinedTextField(
+                                value = currentScene.thoughtBubbleText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(thoughtBubbleText = txt.take(54)) } },
+                                label = { Text("ভাবনার বুদবুদ / স্মৃতি (Thought Bubble)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("thought_bubble_input")
+                            )
+
+                            // Opening Hook Badge & 3-2-1 Countdown
+                            OutlinedTextField(
+                                value = currentScene.hookBadgeText,
+                                onValueChange = { txt -> onUpdateScene(currentScene.id) { it.copy(hookBadgeText = txt.take(36)) } },
+                                label = { Text("শুরুর হুক ব্যাজ (যেমন: মাত্র ৩ সেকেন্ডে টুইস্ট!)") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth().testTag("hook_badge_input")
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, StudioAmber.copy(alpha = if (currentScene.hookCountdownEnabled) 0.45f else 0.16f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("৩..২..১.. কাউন্টডাউন (শুরুর হুক)", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "দৃশ্যের শুরুতে দর্শকের মনোযোগ টানতে গোল কাউন্টডাউন",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = currentScene.hookCountdownEnabled,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(hookCountdownEnabled = on) } },
+                                        modifier = Modifier.testTag("hook_countdown_switch")
+                                    )
+                                }
+                            }
+
+                            // Auto Eye-Blink & Micro-Motion Toggle
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("অটো আই-ব্লিঙ্ক ও স্বাভাবিক নড়াচড়া", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "চোখ পিটপিট করা, শ্বাস ও কথা বলার সময় মাথা নাড়ানো",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = currentScene.autoMicroMotion,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(autoMicroMotion = on) } },
+                                        modifier = Modifier.testTag("auto_micro_motion_switch")
+                                    )
+                                }
+                            }
+
+                            Text("ব্যাকগ্রাউন্ড ব্লার (Depth-of-Field): ${(currentScene.bgBlurLevel * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
+                            Slider(
+                                value = currentScene.bgBlurLevel.coerceIn(0f, 1f),
+                                onValueChange = { b -> onUpdateScene(currentScene.id) { it.copy(bgBlurLevel = b) } },
+                                valueRange = 0f..1f
+                            )
+
+                            Text("অ্যানিমেটেড রিঅ্যাকশন স্টিকার", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                ReactionSticker.entries.forEach { st ->
+                                    StudioChipOption(
+                                        label = if (st.emoji.isNotEmpty()) "${st.emoji} ${st.labelBn}" else st.labelBn,
+                                        selected = currentScene.reactionSticker == st,
+                                        accentColor = StudioAmber,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(reactionSticker = st) } },
+                                        modifier = Modifier.testTag("sticker_${st.id}")
+                                    )
+                                }
+                            }
+
                             Text("দৃশ্যের প্রপস (উপকরণ)", style = MaterialTheme.typography.titleSmall)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 PropType.entries.forEach { p ->
@@ -912,6 +1494,40 @@ fun EditorScreen(
                                         accentColor = StudioCyan,
                                         onClick = { onUpdateScene(currentScene.id) { it.copy(prop = p) } }
                                     )
+                                }
+                            }
+                            if (currentScene.prop != PropType.NONE) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = StudioCyan.copy(alpha = 0.08f),
+                                    border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.28f)),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            "প্রপসের অবস্থান ও আকার",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = StudioCyan
+                                        )
+                                        Text("বাম ↔ ডান: ${(currentScene.propX * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                                        Slider(
+                                            value = currentScene.propX.coerceIn(0.08f, 0.92f),
+                                            onValueChange = { x -> onUpdateScene(currentScene.id) { it.copy(propX = x) } },
+                                            valueRange = 0.08f..0.92f
+                                        )
+                                        Text("উপরে ↔ নিচে: ${(currentScene.propY * 100).toInt()}%", style = MaterialTheme.typography.labelSmall)
+                                        Slider(
+                                            value = currentScene.propY.coerceIn(0.20f, 0.88f),
+                                            onValueChange = { y -> onUpdateScene(currentScene.id) { it.copy(propY = y) } },
+                                            valueRange = 0.20f..0.88f
+                                        )
+                                        Text("আকার (Scale): ${"%.1f".format(currentScene.propScale)}x", style = MaterialTheme.typography.labelSmall)
+                                        Slider(
+                                            value = currentScene.propScale.coerceIn(0.5f, 1.8f),
+                                            onValueChange = { sc -> onUpdateScene(currentScene.id) { it.copy(propScale = sc) } },
+                                            valueRange = 0.5f..1.8f
+                                        )
+                                    }
                                 }
                             }
 
@@ -942,6 +1558,52 @@ fun EditorScreen(
                                     Icon(Icons.Rounded.PersonAdd, contentDescription = null, tint = StudioCyan, modifier = Modifier.size(16.dp))
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text("চরিত্র যোগ", color = StudioCyan, style = MaterialTheme.typography.labelMedium)
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("অটো স্পিকার ক্যামেরা ফোকাস", style = MaterialTheme.typography.bodySmall)
+                                Switch(
+                                    checked = currentScene.autoSpeakerFocus,
+                                    onCheckedChange = { on ->
+                                        onUpdateScene(currentScene.id) { it.copy(autoSpeakerFocus = on) }
+                                    },
+                                    modifier = Modifier.testTag("auto_speaker_focus_toggle")
+                                )
+                            }
+                            if (currentScene.characters.size < 3) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val bdCast = com.example.data.model.StudioStarterCast.bangladeshiFamily
+                                        val existingNames = currentScene.characters.map { it.name }.toSet()
+                                        val extras = bdCast.filter { it.name !in existingNames }.take(3 - currentScene.characters.size)
+                                        val merged = currentScene.characters + extras.map {
+                                            it.toSceneCharacter(CharacterAction.IDLE, currentScene.emotion)
+                                        }
+                                        val laidOut = merged.mapIndexed { i, ch ->
+                                            val xPos = when (merged.size) {
+                                                1 -> 0.5f
+                                                2 -> if (i == 0) 0.34f else 0.66f
+                                                3 -> listOf(0.24f, 0.50f, 0.76f)[i]
+                                                else -> (0.20f + i * (0.60f / (merged.size - 1).coerceAtLeast(1)))
+                                            }
+                                            ch.copy(x = xPos, y = 0.68f)
+                                        }
+                                        onUpdateScene(currentScene.id) {
+                                            it.copy(
+                                                characters = laidOut,
+                                                speakerName = it.speakerName.ifBlank { laidOut.firstOrNull()?.name.orEmpty() },
+                                                autoSpeakerFocus = true
+                                            )
+                                        }
+                                    },
+                                    border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.6f)),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("quick_family_group_btn")
+                                ) {
+                                    Text("পারিবারিক দল যোগ (২–৩ জন এক দৃশ্যে)", color = StudioAmber, maxLines = 1)
                                 }
                             }
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1062,6 +1724,351 @@ fun EditorScreen(
                                     },
                                     valueRange = 0.6f..1.6f
                                 )
+                                Text(
+                                    "${activeChar.name}-এর চলাচলের পথ (Motion Path)",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StudioCyan
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    fun setPath(startX: Float? = null, endX: Float?, endY: Float? = null) {
+                                        onUpdateScene(currentScene.id) { sc ->
+                                            sc.copy(
+                                                characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) {
+                                                        ch.copy(
+                                                            x = startX ?: ch.x,
+                                                            endX = endX,
+                                                            endY = endY
+                                                        )
+                                                    } else ch
+                                                }
+                                            )
+                                        }
+                                    }
+                                    StudioChipOption(
+                                        label = "স্থির",
+                                        selected = activeChar.endX == null,
+                                        accentColor = StudioCyan,
+                                        onClick = { setPath(endX = null, endY = null) },
+                                        modifier = Modifier.testTag("motion_path_static")
+                                    )
+                                    StudioChipOption(
+                                        label = "বাম → ডান",
+                                        selected = activeChar.endX != null && activeChar.endX > activeChar.x + 0.1f,
+                                        accentColor = StudioCyan,
+                                        onClick = { setPath(startX = 0.22f, endX = 0.78f, endY = activeChar.y) },
+                                        modifier = Modifier.testTag("motion_path_ltr")
+                                    )
+                                    StudioChipOption(
+                                        label = "ডান → বাম",
+                                        selected = activeChar.endX != null && activeChar.endX < activeChar.x - 0.1f,
+                                        accentColor = StudioCyan,
+                                        onClick = { setPath(startX = 0.78f, endX = 0.22f, endY = activeChar.y) },
+                                        modifier = Modifier.testTag("motion_path_rtl")
+                                    )
+                                    StudioChipOption(
+                                        label = "দূর → কাছে",
+                                        selected = activeChar.endY != null && (activeChar.endY > activeChar.y + 0.04f),
+                                        accentColor = StudioAmber,
+                                        onClick = { setPath(endX = activeChar.x, endY = (activeChar.y + 0.09f).coerceAtMost(0.82f)) },
+                                        modifier = Modifier.testTag("motion_path_approach")
+                                    )
+                                }
+                                // Quick Outfit, Skin Tone & Hair Style Customizer
+                                Text(
+                                    "${activeChar.name}-এর পোশাক, ত্বক ও চুল",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = StudioViolet
+                                )
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "#EF4444" to "লাল",
+                                        "#22D3EE" to "সায়ান",
+                                        "#10B981" to "সবুজ",
+                                        "#F59E0B" to "হলুদ",
+                                        "#8B5CF6" to "বেগুনি",
+                                        "#EC4899" to "গোলাপি"
+                                    ).forEach { (hex, label) ->
+                                        StudioChipOption(
+                                            label = label,
+                                            selected = activeChar.colorHex.equals(hex, ignoreCase = true),
+                                            accentColor = Color(android.graphics.Color.parseColor(hex)),
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(colorHex = hex) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("outfit_color_${hex.removePrefix("#")}")
+                                        )
+                                    }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    listOf(
+                                        "#FDE68A" to "ফর্সা",
+                                        "#E5B887" to "উজ্জ্বল",
+                                        "#C68B59" to "শ্যামলা",
+                                        "#8D5524" to "গাঢ়"
+                                    ).forEach { (hex, label) ->
+                                        StudioChipOption(
+                                            label = label,
+                                            selected = activeChar.skinToneHex.equals(hex, ignoreCase = true),
+                                            accentColor = Color(android.graphics.Color.parseColor(hex)),
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(skinToneHex = hex) else ch
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    HairStyle.entries.forEach { hs ->
+                                        StudioChipOption(
+                                            label = hs.labelBn,
+                                            selected = activeChar.hairStyle == hs,
+                                            accentColor = StudioAmber,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(hairStyle = hs) else ch
+                                                    })
+                                                }
+                                            }
+                                        )
+                                    }
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                                    StudioChipOption(
+                                        label = if (activeChar.facingLeft) "মুখ: বাম ↔" else "মুখ: ডান ↔",
+                                        selected = activeChar.facingLeft,
+                                        accentColor = StudioCyan,
+                                        onClick = {
+                                            onUpdateScene(currentScene.id) { sc ->
+                                                sc.copy(characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) ch.copy(facingLeft = !ch.facingLeft) else ch
+                                                })
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f).testTag("char_flip_btn")
+                                    )
+                                    StudioChipOption(
+                                        label = "পেছনে নিন",
+                                        selected = false,
+                                        accentColor = StudioAmber,
+                                        onClick = {
+                                            onUpdateScene(currentScene.id) { sc ->
+                                                val minZ = (sc.characters.minOfOrNull { it.zOrder } ?: 0)
+                                                sc.copy(characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) ch.copy(zOrder = minZ - 1) else ch
+                                                })
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    StudioChipOption(
+                                        label = "সামনে আনুন",
+                                        selected = false,
+                                        accentColor = StudioSuccess,
+                                        onClick = {
+                                            onUpdateScene(currentScene.id) { sc ->
+                                                val maxZ = (sc.characters.maxOfOrNull { it.zOrder } ?: 0)
+                                                sc.copy(characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) ch.copy(zOrder = maxZ + 1) else ch
+                                                })
+                                            }
+                                        },
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                }
+
+                                // 1-Tap Age Look Presets
+                                Text("১-ট্যাপ বয়স লুক প্রিসেট", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    AgeLookPreset.entries.forEach { preset ->
+                                        StudioChipOption(
+                                            label = preset.localizedLabel(editorLang),
+                                            selected = false,
+                                            accentColor = StudioViolet,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id != activeChar.id) ch else when (preset) {
+                                                            AgeLookPreset.CHILD -> ch.copy(
+                                                                scale = 0.78f,
+                                                                hairColorHex = "#1E1B4B",
+                                                                facialHair = FacialHairStyle.NONE,
+                                                                ageWrinkles = false,
+                                                                rig = ch.rig.copy(headScale = 1.18f, torsoLean = 0f)
+                                                            )
+                                                            AgeLookPreset.YOUNG -> ch.copy(
+                                                                scale = 1.0f,
+                                                                hairColorHex = "#1E1B4B",
+                                                                facialHair = FacialHairStyle.NONE,
+                                                                ageWrinkles = false,
+                                                                rig = ch.rig.copy(headScale = 1.0f, torsoLean = 0f)
+                                                            )
+                                                            AgeLookPreset.MIDDLE_AGED -> ch.copy(
+                                                                scale = 1.04f,
+                                                                hairColorHex = "#334155",
+                                                                facialHair = FacialHairStyle.MUSTACHE,
+                                                                ageWrinkles = false,
+                                                                rig = ch.rig.copy(headScale = 0.98f, torsoLean = 2f)
+                                                            )
+                                                            AgeLookPreset.ELDER -> ch.copy(
+                                                                scale = 0.94f,
+                                                                hairColorHex = "#CBD5E1",
+                                                                facialHair = FacialHairStyle.WHITE_BEARD,
+                                                                ageWrinkles = true,
+                                                                rig = ch.rig.copy(headScale = 1.02f, torsoLean = 8f)
+                                                            )
+                                                        }
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("age_preset_${preset.id}")
+                                        )
+                                    }
+                                }
+
+                                // Facial Hair (Beard / Mustache)
+                                Text("দাড়ি ও গোঁফ", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    FacialHairStyle.entries.forEach { fh ->
+                                        StudioChipOption(
+                                            label = fh.localizedLabel(editorLang),
+                                            selected = activeChar.facialHair == fh,
+                                            accentColor = StudioAmber,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(facialHair = fh) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("facial_hair_${fh.id}")
+                                        )
+                                    }
+                                }
+
+                                // Nose Ring & Age Wrinkles toggles
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("নাকফুল (Nose Ring)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.noseRingEnabled,
+                                        onCheckedChange = { on ->
+                                            onUpdateScene(currentScene.id) { sc ->
+                                                sc.copy(characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) ch.copy(noseRingEnabled = on) else ch
+                                                })
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("nose_ring_switch")
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("বয়সের রেখা (Age Lines)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.ageWrinkles,
+                                        onCheckedChange = { on ->
+                                            onUpdateScene(currentScene.id) { sc ->
+                                                sc.copy(characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) ch.copy(ageWrinkles = on) else ch
+                                                })
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("age_wrinkles_switch")
+                                    )
+                                }
+
+                                // Held Character Props
+                                Text("হাতে ধরা বস্তু (Held Prop)", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    HeldProp.entries.forEach { prop ->
+                                        StudioChipOption(
+                                            label = prop.localizedLabel(editorLang),
+                                            selected = activeChar.heldProp == prop,
+                                            accentColor = StudioCyan,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(heldProp = prop) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("held_prop_${prop.id}")
+                                        )
+                                    }
+                                }
+
+                                // Entry / Exit Motion
+                                Text("প্রবেশ ও প্রস্থান অ্যানিমেশন", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    CharacterEntryStyle.entries.forEach { es ->
+                                        StudioChipOption(
+                                            label = es.localizedLabel(editorLang),
+                                            selected = activeChar.entryStyle == es,
+                                            accentColor = StudioSuccess,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(entryStyle = es) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("entry_style_${es.id}")
+                                        )
+                                    }
+                                }
+
+                                // Traditional Bangladeshi Clothing Details & Bindi
+                                Text("বাংলাদেশী পোশাক ও সাজসজ্জা", style = MaterialTheme.typography.titleSmall)
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    TraditionalDetail.entries.forEach { td ->
+                                        StudioChipOption(
+                                            label = td.localizedLabel(editorLang),
+                                            selected = activeChar.traditionalDetail == td,
+                                            accentColor = StudioAmber,
+                                            onClick = {
+                                                onUpdateScene(currentScene.id) { sc ->
+                                                    sc.copy(characters = sc.characters.map { ch ->
+                                                        if (ch.id == activeChar.id) ch.copy(traditionalDetail = td) else ch
+                                                    })
+                                                }
+                                            },
+                                            modifier = Modifier.testTag("traditional_detail_${td.id}")
+                                        )
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text("কপালে লাল টিপ (Bindi)", style = MaterialTheme.typography.bodySmall)
+                                    Switch(
+                                        checked = activeChar.bindiEnabled,
+                                        onCheckedChange = { on ->
+                                            onUpdateScene(currentScene.id) { sc ->
+                                                sc.copy(characters = sc.characters.map { ch ->
+                                                    if (ch.id == activeChar.id) ch.copy(bindiEnabled = on) else ch
+                                                })
+                                            }
+                                        },
+                                        modifier = Modifier.testTag("bindi_switch")
+                                    )
+                                }
                             }
 
                             Text("আবহাওয়া / ইফেক্ট", style = MaterialTheme.typography.titleSmall)
@@ -1077,13 +2084,14 @@ fun EditorScreen(
                             }
 
                             Text("ট্রানজিশন", style = MaterialTheme.typography.titleSmall)
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 TransitionType.entries.forEach { tr ->
                                     StudioChipOption(
                                         label = tr.labelBn,
                                         selected = currentScene.transition == tr,
+                                        accentColor = StudioCyan,
                                         onClick = { onUpdateScene(currentScene.id) { it.copy(transition = tr) } },
-                                        modifier = Modifier.weight(1f)
+                                        modifier = Modifier.testTag("transition_${tr.id}")
                                     )
                                 }
                             }
@@ -1228,15 +2236,73 @@ fun EditorScreen(
                                 Text("সব দৃশ্যের ভয়েস বানান", color = StudioViolet)
                             }
 
+                            var recCountdown by remember { mutableIntStateOf(0) }
+                            var liveMicAmp by remember { mutableFloatStateOf(0f) }
+                            LaunchedEffect(recCountdown) {
+                                if (recCountdown > 0) {
+                                    delay(900L)
+                                    if (recCountdown == 1) {
+                                        recCountdown = 0
+                                        onStartRecordVoice()
+                                    } else {
+                                        recCountdown -= 1
+                                    }
+                                }
+                            }
+                            LaunchedEffect(isRecording) {
+                                while (isRecording) {
+                                    liveMicAmp = audioController.getMaxAmplitudeNormalized()
+                                    delay(85L)
+                                }
+                                liveMicAmp = 0f
+                            }
+                            if (recCountdown > 0) {
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = StudioAmber.copy(alpha = 0.2f),
+                                    border = BorderStroke(1.dp, StudioAmber),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        "রেকর্ডিং শুরু হচ্ছে: $recCountdown...",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        color = StudioAmber,
+                                        modifier = Modifier.padding(12.dp)
+                                    )
+                                }
+                            }
+                            if (isRecording) {
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp), modifier = Modifier.fillMaxWidth()) {
+                                    Text("মাইক সাউন্ড লেভেল", style = MaterialTheme.typography.labelSmall, color = StudioError)
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(10.dp)
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(Color(0xFF1F2937))
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(liveMicAmp.coerceIn(0.04f, 1f))
+                                                .height(10.dp)
+                                                .background(if (liveMicAmp > 0.72f) StudioError else StudioSuccess)
+                                        )
+                                    }
+                                }
+                            }
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                                 Button(
                                     onClick = {
-                                        if (isRecording) onStopRecordVoice()
-                                        else {
+                                        if (isRecording) {
+                                            recCountdown = 0
+                                            onStopRecordVoice()
+                                        } else if (recCountdown > 0) {
+                                            recCountdown = 0
+                                        } else {
                                             val granted = ContextCompat.checkSelfPermission(
                                                 context, Manifest.permission.RECORD_AUDIO
                                             ) == PackageManager.PERMISSION_GRANTED
-                                            if (granted) onStartRecordVoice()
+                                            if (granted) recCountdown = 3
                                             else micPermLauncher.launch(Manifest.permission.RECORD_AUDIO)
                                         }
                                     },
@@ -1248,7 +2314,13 @@ fun EditorScreen(
                                 ) {
                                     Icon(if (isRecording) Icons.Rounded.Stop else Icons.Rounded.Mic, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text(if (isRecording) "থামান (${recordingElapsedSec}s)" else "রেকর্ড")
+                                    Text(
+                                        when {
+                                            isRecording -> "থামান (${recordingElapsedSec}s)"
+                                            recCountdown > 0 -> "বাতিল ($recCountdown)"
+                                            else -> "রেকর্ড (3s)"
+                                        }
+                                    )
                                 }
                                 OutlinedButton(
                                     onClick = { voiceFilePicker.launch("audio/*") },
@@ -1257,6 +2329,250 @@ fun EditorScreen(
                                     Icon(Icons.Rounded.AudioFile, contentDescription = null)
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text("ফাইল নিন")
+                                }
+                            }
+                            if (!currentScene.voiceAudioPath.isNullOrBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val rawDur = audioController.getAudioDurationSec(currentScene.voiceAudioPath).toFloat()
+                                        val effectiveDur = (rawDur / currentScene.voiceSpeedOverride.coerceIn(0.65f, 1.45f) + 0.4f)
+                                            .toDouble().coerceIn(2.0, 20.0)
+                                        onUpdateScene(currentScene.id) { it.copy(durationSec = effectiveDur) }
+                                    },
+                                    border = BorderStroke(1.dp, StudioSuccess.copy(alpha = 0.7f)),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("autofit_scene_duration_btn")
+                                ) {
+                                    Text("ভয়েস অনুযায়ী দৃশ্যের সময় অটো-সিঙ্ক করুন", color = StudioSuccess, maxLines = 1)
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Text("ভয়েস ইফেক্ট (DSP)", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                VoiceEffect.entries.forEach { fx ->
+                                    StudioChipOption(
+                                        label = fx.localizedLabel(LocalAppLanguage.current),
+                                        selected = currentScene.voiceEffect == fx,
+                                        accentColor = StudioViolet,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(voiceEffect = fx) } }
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(6.dp))
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = StudioCyan.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, StudioCyan.copy(alpha = 0.28f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("ভয়েস ক্লিনআপ ও অটো লাউডনেস", style = MaterialTheme.typography.titleSmall, color = StudioCyan)
+                                            Text("নয়েজ গেট ও সমান সাউন্ড লেভেল", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                        }
+                                        Switch(
+                                            checked = currentScene.voiceCleanupEnabled,
+                                            onCheckedChange = { on ->
+                                                onUpdateScene(currentScene.id) { it.copy(voiceCleanupEnabled = on) }
+                                            },
+                                            modifier = Modifier.testTag("voice_cleanup_switch")
+                                        )
+                                    }
+                                    val maxTrim = currentScene.durationSec.toFloat().coerceAtLeast(3f)
+                                    if (!currentScene.voiceAudioPath.isNullOrBlank()) {
+                                        var waveform by remember(currentScene.voiceAudioPath) { mutableStateOf<AudioWaveformData?>(null) }
+                                        LaunchedEffect(currentScene.voiceAudioPath) {
+                                            waveform = VoiceWaveformExtractor.extract(context, currentScene.voiceAudioPath, 48)
+                                        }
+                                        val wf = waveform
+                                        if (wf != null && wf.peaks.isNotEmpty()) {
+                                            val wfDuration = wf.durationSec.coerceAtLeast(0.5f)
+                                            val trimStartFrac = (currentScene.voiceTrimStartSec / wfDuration).coerceIn(0f, 1f)
+                                            val trimEndFrac = if (currentScene.voiceTrimEndSec > currentScene.voiceTrimStartSec + 0.1f) {
+                                                (currentScene.voiceTrimEndSec / wfDuration).coerceIn(0f, 1f)
+                                            } else 1f
+                                            Text(
+                                                "অডিও ওয়েভফর্ম (${"%.1f".format(wfDuration)}s)",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = StudioCyan
+                                            )
+                                            Canvas(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .height(54.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(Color(0xFF0C1220))
+                                            ) {
+                                                val barCount = wf.peaks.size
+                                                val slotW = size.width / barCount.toFloat()
+                                                val barW = (slotW * 0.62f).coerceAtLeast(2f)
+                                                wf.peaks.forEachIndexed { i, amp ->
+                                                    val frac = i.toFloat() / barCount.toFloat()
+                                                    val active = frac in trimStartFrac..trimEndFrac
+                                                    val h = (amp * size.height * 0.84f).coerceAtLeast(4f)
+                                                    drawRoundRect(
+                                                        color = if (active) StudioCyan else Color.White.copy(alpha = 0.18f),
+                                                        topLeft = Offset(i * slotW + (slotW - barW) / 2f, (size.height - h) / 2f),
+                                                        size = Size(barW, h),
+                                                        cornerRadius = CornerRadius(3f, 3f)
+                                                    )
+                                                }
+                                                // Trim start/end vertical markers
+                                                drawLine(
+                                                    color = StudioAmber,
+                                                    start = Offset(trimStartFrac * size.width, 0f),
+                                                    end = Offset(trimStartFrac * size.width, size.height),
+                                                    strokeWidth = 3f
+                                                )
+                                                drawLine(
+                                                    color = StudioAmber,
+                                                    start = Offset(trimEndFrac * size.width, 0f),
+                                                    end = Offset(trimEndFrac * size.width, size.height),
+                                                    strokeWidth = 3f
+                                                )
+                                            }
+                                        }
+                                    }
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("পিচ: ${"%.2f".format(currentScene.voicePitchOverride)}x", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = currentScene.voicePitchOverride.coerceIn(0.65f, 1.45f),
+                                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(voicePitchOverride = v) } },
+                                                valueRange = 0.65f..1.45f
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("গতি: ${"%.2f".format(currentScene.voiceSpeedOverride)}x", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = currentScene.voiceSpeedOverride.coerceIn(0.65f, 1.45f),
+                                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(voiceSpeedOverride = v) } },
+                                                valueRange = 0.65f..1.45f
+                                            )
+                                        }
+                                    }
+                                    Text("ট্রিম শুরু: ${"%.1f".format(currentScene.voiceTrimStartSec)}s", style = MaterialTheme.typography.labelSmall)
+                                    Slider(
+                                        value = currentScene.voiceTrimStartSec.coerceIn(0f, maxTrim * 0.6f),
+                                        onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(voiceTrimStartSec = v) } },
+                                        valueRange = 0f..(maxTrim * 0.6f)
+                                    )
+                                    Text(
+                                        "ট্রিম শেষ: ${if (currentScene.voiceTrimEndSec <= 0.1f) "পূর্ণ" else "${"%.1f".format(currentScene.voiceTrimEndSec)}s"}",
+                                        style = MaterialTheme.typography.labelSmall
+                                    )
+                                    Slider(
+                                        value = currentScene.voiceTrimEndSec.coerceIn(0f, maxTrim),
+                                        onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(voiceTrimEndSec = v) } },
+                                        valueRange = 0f..maxTrim
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("ফেড ইন: ${"%.1f".format(currentScene.voiceFadeInSec)}s", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = currentScene.voiceFadeInSec.coerceIn(0f, 2f),
+                                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(voiceFadeInSec = v) } },
+                                                valueRange = 0f..2f
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("ফেড আউট: ${"%.1f".format(currentScene.voiceFadeOutSec)}s", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = currentScene.voiceFadeOutSec.coerceIn(0f, 2f),
+                                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(voiceFadeOutSec = v) } },
+                                                valueRange = 0f..2f
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            // Dramatic Pause Before / After Dialogue (available for all scenes)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().testTag("dramatic_pause_card")
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        "সংলাপের আগে-পরে নাটকীয় বিরতি (Dramatic Pause)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = StudioAmber
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("শুরুর বিরতি: ${"%.1f".format(currentScene.pauseBeforeSec)}s", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = currentScene.pauseBeforeSec.coerceIn(0f, 2f),
+                                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(pauseBeforeSec = v) } },
+                                                valueRange = 0f..2f,
+                                                modifier = Modifier.testTag("pause_before_slider")
+                                            )
+                                        }
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text("শেষের বিরতি: ${"%.1f".format(currentScene.pauseAfterSec)}s", style = MaterialTheme.typography.labelSmall)
+                                            Slider(
+                                                value = currentScene.pauseAfterSec.coerceIn(0f, 2f),
+                                                onValueChange = { v -> onUpdateScene(currentScene.id) { it.copy(pauseAfterSec = v) } },
+                                                valueRange = 0f..2f,
+                                                modifier = Modifier.testTag("pause_after_slider")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            // Voice Environment Space Presets (Real DSP in AudioMixer)
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, StudioViolet.copy(alpha = 0.35f)),
+                                modifier = Modifier.fillMaxWidth().testTag("voice_space_card")
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "কণ্ঠের পরিবেশ ইফেক্ট (Voice Space)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = StudioViolet
+                                    )
+                                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        VoiceSpacePreset.entries.forEach { sp ->
+                                            StudioChipOption(
+                                                label = sp.localizedLabel(editorLang),
+                                                selected = currentScene.voiceSpace == sp,
+                                                accentColor = StudioViolet,
+                                                onClick = { onUpdateScene(currentScene.id) { it.copy(voiceSpace = sp) } },
+                                                modifier = Modifier.testTag("voice_space_${sp.id}")
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            if (!currentScene.voiceAudioPath.isNullOrBlank()) {
+                                OutlinedButton(
+                                    onClick = {
+                                        audioController.playVoiceWithEffect(
+                                            pathOrUri = currentScene.voiceAudioPath,
+                                            effect = currentScene.voiceEffect,
+                                            volume = project.voiceVolume,
+                                            cleanup = currentScene.voiceCleanupEnabled,
+                                            trimStartSec = currentScene.voiceTrimStartSec,
+                                            trimEndSec = currentScene.voiceTrimEndSec,
+                                            fadeInSec = currentScene.voiceFadeInSec,
+                                            fadeOutSec = currentScene.voiceFadeOutSec,
+                                            pitchOverride = currentScene.voicePitchOverride,
+                                            speedOverride = currentScene.voiceSpeedOverride
+                                        )
+                                    },
+                                    border = BorderStroke(1.dp, StudioViolet),
+                                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("live_preview_voice_effect_btn")
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = StudioViolet, modifier = Modifier.size(18.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text("ইফেক্ট, পিচ/গতি ও ট্রিমসহ লাইভ শুনুন", color = StudioViolet, maxLines = 1)
                                 }
                             }
                         }
@@ -1278,6 +2594,24 @@ fun EditorScreen(
                                     onCheckedChange = { on ->
                                         onUpdateScene(currentScene.id) { it.copy(showSubtitle = on) }
                                     }
+                                )
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = StudioAmber)
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Text("কমিক স্পিচ বাবল দেখান", style = MaterialTheme.typography.titleSmall)
+                                }
+                                Switch(
+                                    checked = currentScene.showSpeechBubble,
+                                    onCheckedChange = { on ->
+                                        onUpdateScene(currentScene.id) { it.copy(showSpeechBubble = on) }
+                                    },
+                                    modifier = Modifier.testTag("speech_bubble_toggle")
                                 )
                             }
                             OutlinedTextField(
@@ -1316,6 +2650,67 @@ fun EditorScreen(
                                         selected = currentScene.subtitleStyle == st,
                                         accentColor = StudioAmber,
                                         onClick = { onUpdateScene(currentScene.id) { it.copy(subtitleStyle = st) } }
+                                    )
+                                }
+                            }
+                            Text("সাবটাইটেল রঙ", style = MaterialTheme.typography.titleSmall)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    "#FFFFFF" to "সাদা",
+                                    "#FDE047" to "হলুদ",
+                                    "#22D3EE" to "সায়ান",
+                                    "#86EFAC" to "সবুজ",
+                                    "#F9A8D4" to "গোলাপি"
+                                ).forEach { (hex, label) ->
+                                    StudioChipOption(
+                                        label = label,
+                                        selected = currentScene.subtitleColorHex.equals(hex, ignoreCase = true),
+                                        accentColor = Color(android.graphics.Color.parseColor(hex)),
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(subtitleColorHex = hex) } },
+                                        modifier = Modifier.testTag("subtitle_color_${hex.removePrefix("#")}")
+                                    )
+                                }
+                            }
+                            Text("সাবটাইটেল অবস্থান", style = MaterialTheme.typography.titleSmall)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SubtitlePosition.entries.forEach { pos ->
+                                    StudioChipOption(
+                                        label = pos.localizedLabel(LocalAppLanguage.current),
+                                        selected = currentScene.subtitlePosition == pos,
+                                        accentColor = StudioCyan,
+                                        onClick = { onUpdateScene(currentScene.id) { it.copy(subtitlePosition = pos) } },
+                                        modifier = Modifier.weight(1f).testTag("subtitle_pos_${pos.id}")
+                                    )
+                                }
+                            }
+                            Text("সাবটাইটেল বক্স স্বচ্ছতা: ${(currentScene.subtitleBgOpacity * 100).toInt()}%", style = MaterialTheme.typography.titleSmall)
+                            Slider(
+                                value = currentScene.subtitleBgOpacity.coerceIn(0f, 1f),
+                                onValueChange = { op -> onUpdateScene(currentScene.id) { it.copy(subtitleBgOpacity = op) } },
+                                valueRange = 0f..1f
+                            )
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainer,
+                                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text("বোল্ড আউটলাইন স্ট্রোক (স্পষ্ট পড়া)", style = MaterialTheme.typography.titleSmall)
+                                        Text(
+                                            "উজ্জ্বল ব্যাকগ্রাউন্ডে বাংলা লেখা স্পষ্ট রাখে",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    Switch(
+                                        checked = currentScene.subtitleOutlineEnabled,
+                                        onCheckedChange = { on -> onUpdateScene(currentScene.id) { it.copy(subtitleOutlineEnabled = on) } },
+                                        modifier = Modifier.testTag("subtitle_outline_switch")
                                     )
                                 }
                             }
@@ -1371,6 +2766,65 @@ fun EditorScreen(
                                 },
                                 valueRange = 0f..1f
                             )
+                            Text(
+                                "সংলাপের সময় BGM ডাকিং: ${(currentScene.bgmDuckingLevel * 100).toInt()}%",
+                                style = MaterialTheme.typography.titleSmall,
+                                color = StudioCyan
+                            )
+                            Slider(
+                                value = currentScene.bgmDuckingLevel.coerceIn(0.10f, 1.0f),
+                                onValueChange = { d ->
+                                    onUpdateScene(currentScene.id) { it.copy(bgmDuckingLevel = d) }
+                                },
+                                valueRange = 0.10f..1.0f
+                            )
+                            // SFX Favorites (★) Bar
+                            val curSfxStarred = favorites.sfxIds.contains(currentScene.sfxPreset.id)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text("প্রিয় SFX (★)", style = MaterialTheme.typography.titleSmall, color = StudioAmber)
+                                OutlinedButton(
+                                    enabled = currentScene.sfxPreset != SfxPreset.NONE,
+                                    onClick = {
+                                        favorites = StudioFavoritesStore.toggleSfx(context, currentScene.sfxPreset.id)
+                                    },
+                                    border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.65f)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.heightIn(min = 48.dp).testTag("toggle_fav_sfx_btn")
+                                ) {
+                                    Icon(
+                                        if (curSfxStarred) Icons.Rounded.Star else Icons.Rounded.StarBorder,
+                                        contentDescription = "SFX ফেভারিট টগল",
+                                        tint = StudioAmber,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Text(if (curSfxStarred) "স্টার করা" else "স্টার করুন", color = StudioAmber, maxLines = 1)
+                                }
+                            }
+                            val favSfxs = favorites.sfxIds.mapNotNull { id ->
+                                SfxPreset.entries.firstOrNull { it.id == id }
+                            }
+                            if (favSfxs.isNotEmpty()) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    favSfxs.forEach { sfx ->
+                                        StudioChipOption(
+                                            label = "★ ${sfx.labelBn}",
+                                            selected = currentScene.sfxPreset == sfx,
+                                            accentColor = StudioAmber,
+                                            onClick = { onUpdateScene(currentScene.id) { it.copy(sfxPreset = sfx) } },
+                                            modifier = Modifier.testTag("fav_sfx_${sfx.id}")
+                                        )
+                                    }
+                                }
+                            }
+
                             var previewingSfx by remember { mutableStateOf<SfxPreset?>(null) }
                             BangladeshiSfxPanel(
                                 selectedPreset = currentScene.sfxPreset,
@@ -1392,6 +2846,109 @@ fun EditorScreen(
                                     audioController.updateSfxVolume(v)
                                 }
                             )
+                            // Timed SFX Cues inside this scene
+                            Spacer(modifier = Modifier.height(6.dp))
+                            var cueAtSec by remember(currentScene.id) { mutableFloatStateOf(1.5f) }
+                            var cueSfx by remember(currentScene.id) { mutableStateOf(SfxPreset.DOOR_KNOCK) }
+                            Surface(
+                                shape = RoundedCornerShape(14.dp),
+                                color = StudioAmber.copy(alpha = 0.08f),
+                                border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.30f)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        "টাইমড SFX কিউ (${currentScene.timedSfxCues.size}টি)",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = StudioAmber
+                                    )
+                                    Text("দৃশ্যের ${"%.1f".format(cueAtSec)} সেকেন্ডে বাজবে", style = MaterialTheme.typography.labelSmall)
+                                    val maxCueSec = currentScene.durationSec.toFloat().coerceAtLeast(2f)
+                                    Slider(
+                                        value = cueAtSec.coerceIn(0f, maxCueSec),
+                                        onValueChange = { cueAtSec = it },
+                                        valueRange = 0f..maxCueSec
+                                    )
+                                    val quickCuePresets = remember {
+                                        listOf(
+                                            SfxPreset.DOOR_KNOCK,
+                                            SfxPreset.RICKSHAW_BELL,
+                                            SfxPreset.CAR_HORN,
+                                            SfxPreset.SCHOOL_BELL,
+                                            SfxPreset.APPLAUSE,
+                                            SfxPreset.TEA_CUP,
+                                            SfxPreset.TRAIN_WHISTLE,
+                                            SfxPreset.SUSPENSE_BOOM
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        quickCuePresets.forEach { preset ->
+                                            StudioChipOption(
+                                                label = preset.labelBn,
+                                                selected = cueSfx == preset,
+                                                accentColor = StudioAmber,
+                                                onClick = { cueSfx = preset }
+                                            )
+                                        }
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val newCue = TimedSfxCue(
+                                                atSec = cueAtSec.coerceIn(0f, maxCueSec),
+                                                sfxPreset = cueSfx,
+                                                volume = 0.8f
+                                            )
+                                            onUpdateScene(currentScene.id) {
+                                                it.copy(timedSfxCues = (it.timedSfxCues + newCue).sortedBy { c -> c.atSec })
+                                            }
+                                        },
+                                        border = BorderStroke(1.dp, StudioAmber),
+                                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).testTag("add_timed_sfx_cue_btn")
+                                    ) {
+                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = StudioAmber, modifier = Modifier.size(18.dp))
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text("${"%.1f".format(cueAtSec)}s এ '${cueSfx.labelBn}' যোগ করুন", color = StudioAmber, maxLines = 1)
+                                    }
+                                    if (currentScene.timedSfxCues.isNotEmpty()) {
+                                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            currentScene.timedSfxCues.forEach { cue ->
+                                                Surface(
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    color = StudioAmber.copy(alpha = 0.16f),
+                                                    border = BorderStroke(1.dp, StudioAmber.copy(alpha = 0.4f))
+                                                ) {
+                                                    Row(
+                                                        modifier = Modifier.padding(start = 10.dp, end = 2.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Text(
+                                                            "${"%.1f".format(cue.atSec)}s • ${cue.sfxPreset.labelBn}",
+                                                            style = MaterialTheme.typography.labelSmall
+                                                        )
+                                                        IconButton(
+                                                            onClick = {
+                                                                onUpdateScene(currentScene.id) {
+                                                                    it.copy(timedSfxCues = it.timedSfxCues.filterNot { c -> c.id == cue.id })
+                                                                }
+                                                            }
+                                                        ) {
+                                                            Icon(
+                                                                Icons.Rounded.DeleteOutline,
+                                                                contentDescription = "SFX কিউ মুছুন",
+                                                                tint = StudioError,
+                                                                modifier = Modifier.size(18.dp)
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1410,6 +2967,78 @@ fun EditorScreen(
                     selectedCharId = spawned.id
                 },
                 onDismiss = { showCastPicker = false }
+            )
+        }
+
+        if (showQuickScriptDialog) {
+            AlertDialog(
+                onDismissRequest = { showQuickScriptDialog = false },
+                title = { Text("স্ক্রিপ্ট ভিউ ও সার্চ (${project.scenes.size}টি দৃশ্য)") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedTextField(
+                            value = scriptSearchQuery,
+                            onValueChange = { scriptSearchQuery = it },
+                            label = { Text("সংলাপ বা দৃশ্যের নাম খুঁজুন...") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth().testTag("quick_script_search_input")
+                        )
+                        val q = scriptSearchQuery.trim().lowercase()
+                        val filtered = project.scenes.mapIndexed { idx, s -> idx to s }.filter { (_, s) ->
+                            q.isEmpty() ||
+                                s.title.lowercase().contains(q) ||
+                                s.dialogue.lowercase().contains(q) ||
+                                s.speakerName.lowercase().contains(q) ||
+                                s.narration.lowercase().contains(q)
+                        }
+                        Column(
+                            modifier = Modifier
+                                .heightIn(max = 320.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (filtered.isEmpty()) {
+                                Text("কোনো মিল পাওয়া যায়নি।", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            } else {
+                                filtered.forEach { (idx, s) ->
+                                    Surface(
+                                        shape = RoundedCornerShape(12.dp),
+                                        color = MaterialTheme.colorScheme.surfaceContainer,
+                                        border = BorderStroke(1.dp, if (idx == selectedSceneIndex) StudioCyan else MaterialTheme.colorScheme.outlineVariant),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clickable {
+                                                onSelectScene(idx)
+                                                showQuickScriptDialog = false
+                                            }
+                                    ) {
+                                        Column(modifier = Modifier.padding(10.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Text(
+                                                "দৃশ্য ${s.order}: ${s.title.ifBlank { s.speakerName.ifBlank { "সংলাপ" } }}",
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = StudioCyan
+                                            )
+                                            OutlinedTextField(
+                                                value = s.dialogue,
+                                                onValueChange = { txt ->
+                                                    onUpdateScene(s.id) { it.copy(dialogue = txt) }
+                                                },
+                                                label = { Text(if (s.speakerName.isNotBlank()) s.speakerName else "সংলাপ") },
+                                                maxLines = 2,
+                                                modifier = Modifier.fillMaxWidth()
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { showQuickScriptDialog = false }) {
+                        Text("বন্ধ করুন")
+                    }
+                }
             )
         }
     }

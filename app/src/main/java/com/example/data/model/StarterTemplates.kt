@@ -361,13 +361,16 @@ object StarterTemplates {
                 val robo = SceneCharacter(
                     id = "tpl_robo",
                     name = "জিকো",
-                    shape = CharacterShape.ROBOT,
+                    shape = CharacterShape.HUMAN,
                     colorHex = "#22D3EE",
                     secondaryColorHex = "#F59E0B",
                     x = 0.35f,
                     y = 0.65f,
                     action = CharacterAction.WAVE,
-                    emotion = EmotionType.EXCITED
+                    emotion = EmotionType.EXCITED,
+                    clothingStyle = ClothingStyle.ARMOR,
+                    hairStyle = HairStyle.SPIKY,
+                    accessory = AccessoryStyle.HEADPHONES
                 )
                 val sara = SceneCharacter(
                     id = "tpl_sara",

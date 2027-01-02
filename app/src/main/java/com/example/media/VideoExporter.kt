@@ -51,6 +51,18 @@ object VideoExporter {
         val showWatermark: Boolean = true,
         val includeIntroOutro: Boolean = true,
         val creatorCredit: String = "",
+        val channelName: String = "",
+        val channelTagline: String = "সাবস্ক্রাইব করে পাশে থাকুন!",
+        val brandingTemplateId: String = "classic_cinema",
+        val showSubscribeCta: Boolean = true,
+        val logoPath: String? = null,
+        val logoScale: Float = 1.0f,
+        val logoOpacity: Float = 0.88f,
+        val episodeBadge: String = "",
+        val watermarkCorner: String = "top_right",
+        val showProgressBar: Boolean = false,
+        val progressBarAtTop: Boolean = true,
+        val bitrateMultiplier: Float = 1.0f,
         val fps: Int = 24
     )
 
@@ -85,14 +97,23 @@ object VideoExporter {
 
         // Preload any uploaded scene bitmaps safely
         val bitmaps = mutableMapOf<String, Bitmap>()
+        val logoBitmap: Bitmap? = config.logoPath?.takeIf { File(it).exists() }?.let {
+            runCatching { BitmapFactory.decodeFile(it) }.getOrNull()
+        }
         val voicePeaksByScene = mutableMapOf<String, List<Float>>()
         project.scenes.forEach { scene ->
             val uriStr = scene.imageUri
             if (!uriStr.isNullOrBlank()) {
                 runCatching {
-                    context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
-                        BitmapFactory.decodeStream(stream)?.let { bitmaps[scene.id] = it }
+                    val decoded = if (uriStr.startsWith("/") || uriStr.startsWith("file://")) {
+                        val filePath = uriStr.removePrefix("file://")
+                        BitmapFactory.decodeFile(filePath)
+                    } else {
+                        context.contentResolver.openInputStream(Uri.parse(uriStr))?.use { stream ->
+                            BitmapFactory.decodeStream(stream)
+                        }
                     }
+                    decoded?.let { bitmaps[scene.id] = it }
                 }
             }
             val voicePath = scene.voiceAudioPath
@@ -123,7 +144,8 @@ object VideoExporter {
         try {
             val videoFormat = MediaFormat.createVideoFormat(MediaFormat.MIMETYPE_VIDEO_AVC, width, height).apply {
                 setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-                setInteger(MediaFormat.KEY_BIT_RATE, config.quality.bitrateBps)
+                val targetBitrate = (config.quality.bitrateBps * config.bitrateMultiplier.coerceIn(0.4f, 1.2f)).toInt()
+                setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
                 setInteger(MediaFormat.KEY_FRAME_RATE, config.fps)
                 setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 2)
             }
@@ -267,7 +289,11 @@ object VideoExporter {
                                 height = height.toFloat(),
                                 title = project.title,
                                 subtitle = "${project.scenes.size}টি দৃশ্য • ${project.visualMode.labelBn}",
-                                progress = introT
+                                progress = introT,
+                                channelName = config.channelName,
+                                templateId = config.brandingTemplateId,
+                                episodeBadge = config.episodeBadge,
+                                logoBitmap = logoBitmap
                             )
                         }
                         config.includeIntroOutro && timeSec >= outroStartSec -> {
@@ -278,7 +304,11 @@ object VideoExporter {
                                 height = height.toFloat(),
                                 projectTitle = project.title,
                                 creatorCredit = config.creatorCredit,
-                                progress = outroT
+                                progress = outroT,
+                                channelName = config.channelName,
+                                channelTagline = config.channelTagline,
+                                templateId = config.brandingTemplateId,
+                                showSubscribeCta = config.showSubscribeCta
                             )
                         }
                         else -> {
@@ -322,8 +352,27 @@ object VideoExporter {
                                     renderSceneFrame(canvas, activeIdx, (timeSec - introSec).toFloat().coerceAtLeast(0f), sceneProgress)
                                 }
                             }
-                            if (config.showWatermark) {
-                                SceneRenderer2D.drawWatermarkBadge(canvas, width.toFloat(), height.toFloat())
+                            if (config.showWatermark || logoBitmap != null) {
+                                SceneRenderer2D.drawWatermarkBadge(
+                                    canvas = canvas,
+                                    width = width.toFloat(),
+                                    height = height.toFloat(),
+                                    label = config.channelName.ifBlank { "AI অ্যানিমেশন স্টুডিও" },
+                                    logoBitmap = logoBitmap,
+                                    logoScale = config.logoScale,
+                                    logoOpacity = config.logoOpacity,
+                                    cornerId = config.watermarkCorner
+                                )
+                            }
+                            if (config.showProgressBar) {
+                                val overallP = (frame.toDouble() / totalFrames.coerceAtLeast(1).toDouble()).toFloat().coerceIn(0f, 1f)
+                                SceneRenderer2D.drawVideoProgressBar(
+                                    canvas = canvas,
+                                    width = width.toFloat(),
+                                    height = height.toFloat(),
+                                    progress = overallP,
+                                    atTop = config.progressBarAtTop
+                                )
                             }
                         }
                     }
@@ -707,6 +756,158 @@ object VideoExporter {
                 Result.failure(e)
             }
         }
+
+    data class ThumbnailConfig(
+        val title: String,
+        val subtitle: String = "",
+        val badgeText: String = "নতুন পর্ব",
+        val accentHex: String = "#F59E0B",
+        val strokeOutline: Boolean = true,
+        val sceneIndex: Int = 0
+    )
+
+    /**
+     * Pro Bangla Thumbnail Maker: exports high-contrast YouTube/Facebook thumbnail PNG
+     * with bold outlined Bengali title, top callout badge, and chosen hero scene.
+     */
+    suspend fun exportProThumbnail(
+        context: Context,
+        project: StudioProject,
+        config: ThumbnailConfig
+    ): Result<File> = withContext(Dispatchers.Default) {
+        if (project.scenes.isEmpty()) {
+            return@withContext Result.failure(IllegalArgumentException("থাম্বনেইলের জন্য অন্তত ১টি দৃশ্য প্রয়োজন।"))
+        }
+        val heroScene = project.scenes[config.sceneIndex.coerceIn(0, project.scenes.lastIndex)]
+        try {
+            val (w, h) = when (project.aspectRatio) {
+                AspectRatioOption.PORTRAIT -> 720 to 1280
+                AspectRatioOption.LANDSCAPE -> 1280 to 720
+                AspectRatioOption.SQUARE -> 1080 to 1080
+            }
+            val bitmap = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+            val canvas = Canvas(bitmap)
+            SceneRenderer2D.ensureFontLoaded(context)
+
+            val uploaded = heroScene.imageUri?.takeIf { it.isNotBlank() }?.let { uriStr ->
+                runCatching {
+                    val uri = Uri.parse(uriStr)
+                    if (uri.scheme == "content" || uri.scheme == "file") {
+                        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it) }
+                    } else {
+                        BitmapFactory.decodeFile(uriStr)
+                    }
+                }.getOrNull()
+            }
+            if (project.visualMode == VisualMode.MODE_3D) {
+                SceneRenderer3D.drawScene(
+                    canvas, w.toFloat(), h.toFloat(), heroScene, 0.45f, 1.4f,
+                    uploadedBitmap = uploaded, showSubtitle = false
+                )
+            } else {
+                SceneRenderer2D.drawScene(
+                    canvas, w.toFloat(), h.toFloat(), heroScene, 0.45f, 1.4f,
+                    uploadedBitmap = uploaded, showSubtitle = false
+                )
+            }
+            uploaded?.recycle()
+
+            val accent = runCatching { Color.parseColor(config.accentHex) }.getOrDefault(Color.parseColor("#F59E0B"))
+            val p = Paint(Paint.ANTI_ALIAS_FLAG)
+            // Dramatic high-contrast vignette + colored bottom gradient for viral readability
+            p.shader = android.graphics.LinearGradient(
+                0f, h * 0.42f, 0f, h.toFloat(),
+                intArrayOf(Color.TRANSPARENT, Color.argb(205, 8, 10, 18), Color.argb(248, 8, 10, 18)),
+                floatArrayOf(0f, 0.50f, 1f),
+                android.graphics.Shader.TileMode.CLAMP
+            )
+            canvas.drawRect(0f, h * 0.42f, w.toFloat(), h.toFloat(), p)
+            p.shader = null
+
+            // Outer glowing border
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = (minOf(w, h) * 0.014f).coerceAtLeast(8f)
+            p.color = accent
+            canvas.drawRect(p.strokeWidth / 2f, p.strokeWidth / 2f, w - p.strokeWidth / 2f, h - p.strokeWidth / 2f, p)
+            p.style = Paint.Style.FILL
+
+            // Top pill callout badge
+            if (config.badgeText.isNotBlank()) {
+                val badge = config.badgeText.take(22)
+                p.textSize = (minOf(w, h) * 0.042f).coerceIn(26f, 44f)
+                p.typeface = SceneRenderer2D.studioTypeface(true)
+                val bw = p.measureText(badge) + 52f
+                val bh = p.textSize * 1.75f
+                val bL = 38f
+                val bT = 38f
+                p.color = accent
+                canvas.drawRoundRect(RectF(bL, bT, bL + bw, bT + bh), bh * 0.45f, bh * 0.45f, p)
+                p.color = Color.parseColor("#0B0D14")
+                canvas.drawText(badge, bL + 26f, bT + bh * 0.70f, p)
+            }
+
+            // Bold outlined Bengali headline
+            val cleanTitle = config.title.ifBlank { project.title }.take(56)
+            val titleSize = (minOf(w, h) * 0.105f).coerceIn(54f, 104f)
+            val maxW = (w - 84).coerceAtLeast(220)
+            val fillPaint = android.text.TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = Color.WHITE
+                textSize = titleSize
+                typeface = SceneRenderer2D.studioTypeface(true)
+                setShadowLayer(16f, 0f, 6f, Color.BLACK)
+            }
+            val titleLayout = android.text.StaticLayout.Builder
+                .obtain(cleanTitle, 0, cleanTitle.length, fillPaint, maxW)
+                .setMaxLines(2)
+                .build()
+            val bottomPad = 56f
+            val subH = if (config.subtitle.isNotBlank()) 56f else 0f
+            val titleTop = h - bottomPad - subH - titleLayout.height
+
+            if (config.strokeOutline) {
+                val strokePaint = android.text.TextPaint(fillPaint).apply {
+                    style = Paint.Style.STROKE
+                    strokeWidth = (titleSize * 0.18f).coerceAtLeast(8f)
+                    strokeJoin = Paint.Join.ROUND
+                    color = Color.BLACK
+                }
+                val strokeLayout = android.text.StaticLayout.Builder
+                    .obtain(cleanTitle, 0, cleanTitle.length, strokePaint, maxW)
+                    .setMaxLines(2)
+                    .build()
+                canvas.save()
+                canvas.translate(42f, titleTop)
+                strokeLayout.draw(canvas)
+                canvas.restore()
+            }
+            canvas.save()
+            canvas.translate(42f, titleTop)
+            titleLayout.draw(canvas)
+            canvas.restore()
+
+            p.color = accent
+            canvas.drawRoundRect(RectF(42f, titleTop - 22f, 196f, titleTop - 10f), 6f, 6f, p)
+
+            if (config.subtitle.isNotBlank()) {
+                val subPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = accent
+                    textSize = (minOf(w, h) * 0.044f).coerceIn(28f, 44f)
+                    typeface = SceneRenderer2D.studioTypeface(true)
+                    setShadowLayer(8f, 0f, 3f, Color.BLACK)
+                }
+                canvas.drawText(config.subtitle.take(42), 42f, h - bottomPad - 4f, subPaint)
+            }
+
+            val dir = File(context.cacheDir, "exports").apply { if (!exists()) mkdirs() }
+            val file = File(dir, "thumb_pro_${System.currentTimeMillis()}.png")
+            FileOutputStream(file).use { out -> bitmap.compress(Bitmap.CompressFormat.PNG, 96, out) }
+            bitmap.recycle()
+            Result.success(file)
+        } catch (e: Exception) {
+            Log.e(TAG, "Pro thumbnail export failed", e)
+            Result.failure(e)
+        }
+    }
 
     /**
      * Generates a clean, printable Bengali production script (.txt) for voice actors and editors.
